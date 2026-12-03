@@ -111,7 +111,17 @@ export const LoginScreen: React.FC<Props> = ({
                 grade: selectedGrade,
               }),
             });
-            const data = await res.json();
+            const rawText = await res.text();
+            let data: any = null;
+            try {
+              data = JSON.parse(rawText);
+            } catch {
+              throw new Error(
+                lang === 'uz'
+                  ? `Server javob bermadi. Saytni http://localhost:3000 manzilida oching va server ishlayotganini tekshiring.`
+                  : `Сервер не ответил корректно. Откройте сайт по адресу http://localhost:3000 и убедитесь, что сервер запущен.`
+              );
+            }
             if (!res.ok) throw new Error(data.error || t.loginGoogleDefaultErr);
             await onGoogleSuccess();
           } catch (e: any) {
