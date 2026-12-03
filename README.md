@@ -22,9 +22,9 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Приложение откроется по адресу: `http://localhost:3000`
+Приложение откроется по адресу: `https://onrender.com`
 
 ### Google Cloud Console — Authorized Redirect URI
 ```text
-http://localhost:3000/api/auth/google/callback
+https://onrender.com/api/auth/google/callback
 ```

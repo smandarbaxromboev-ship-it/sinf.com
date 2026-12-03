@@ -37,9 +37,24 @@ const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
 const GOOGLE_REDIRECT_URI = `${APP_URL}/api/auth/google/callback`;
 const CURL_BIN = process.platform === 'win32' ? 'curl.exe' : 'curl';
 
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const COOKIE_SECURE = IS_VERCEL || APP_URL.startsWith('https://');
+
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '35mb' }));
 app.use(cookieParser());
+
+// Для serverless: гарантируем подключение к MongoDB перед каждым API-запросом, ошибки всегда в JSON
+app.use('/api', async (_req, res, next) => {
+  try {
+    await connectMongoDB();
+    next();
+  } catch (err: any) {
+    console.error('MongoDB connect error:', err?.message || err);
+    res.status(503).json({ error: err?.message || 'База данных недоступна' });
+  }
+});
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -282,6 +297,7 @@ async function upsertGoogleUserAndSetCookie(
   const jwtToken = signToken(String(userDoc._id));
   res.cookie('sinf8_token', jwtToken, {
     httpOnly: true,
+    secure: COOKIE_SECURE,
     sameSite: 'lax',
     maxAge: 30 * 24 * 60 * 60 * 1000,
   });
@@ -1540,6 +1556,13 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
   }
 });
 
+// Любой неизвестный /api-маршрут отвечает JSON, а не HTML-страницей
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API-маршрут не найден' });
+});
+
+export default app;
+
 // ==================== ЗАПУСК СЕРВЕРА ====================
 async function startServer() {
   await connectMongoDB();
@@ -1566,4 +1589,7 @@ async function startServer() {
   });
 }
 
-startServer();
+// На Vercel сервер запускает платформа (api/index.ts), локально — слушаем порт
+if (!IS_VERCEL) {
+  startServer();
+}

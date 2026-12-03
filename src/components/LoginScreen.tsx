@@ -118,8 +118,8 @@ export const LoginScreen: React.FC<Props> = ({
             } catch {
               throw new Error(
                 lang === 'uz'
-                  ? `Server javob bermadi. Saytni http://localhost:3000 manzilida oching va server ishlayotganini tekshiring.`
-                  : `Сервер не ответил корректно. Откройте сайт по адресу http://localhost:3000 и убедитесь, что сервер запущен.`
+                  ? `Server javob bermadi. Saytni https://onrender.com manzilida oching va server ishlayotganini tekshiring.`
+                  : `Сервер не ответил корректно. Откройте сайт по адресу https://onrender.com и убедитесь, что сервер запущен.`
               );
             }
             if (!res.ok) throw new Error(data.error || t.loginGoogleDefaultErr);

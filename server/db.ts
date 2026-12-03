@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SEED_BOOKS, SEED_SCHEDULE } from './seedData.js';
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
+// На Vercel файловая система только для чтения, писать можно лишь в /tmp
+export const IS_VERCEL = Boolean(process.env.VERCEL);
+const BASE_DIR = IS_VERCEL ? '/tmp/sinfdosh' : process.cwd();
+
+export const DATA_DIR = path.resolve(BASE_DIR, 'data');
 export const MONGO_LOCAL_PATH = path.join(DATA_DIR, 'mongodb');
-export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+export const UPLOADS_DIR = path.resolve(BASE_DIR, 'uploads');
 export const BOOKS_UPLOAD_DIR = path.join(UPLOADS_DIR, 'books');
 export const CACHE_PDF_DIR = path.join(UPLOADS_DIR, 'cache');
 
@@ -163,7 +167,26 @@ export const ChatMessageModel =
 
 // ==================== ПОДКЛЮЧЕНИЕ К MONGODB И СИНХРОНИЗАЦИЯ ОРИГИНАЛЬНЫХ КНИГ ====================
 
-export async function connectMongoDB(): Promise<void> {
+let connectPromise: Promise<void> | null = null;
+
+// Идемпотентное подключение: безопасно вызывать на каждый запрос (serverless) и при старте
+export function connectMongoDB(): Promise<void> {
+  if (mongoose.connection.readyState === 1 && connectPromise) return connectPromise;
+  if (!connectPromise) {
+    connectPromise = connectMongoDBInternal().catch((err) => {
+      connectPromise = null;
+      throw err;
+    });
+  }
+  return connectPromise;
+}
+
+async function connectMongoDBInternal(): Promise<void> {
+  if (IS_VERCEL && !process.env.MONGODB_URI) {
+    throw new Error(
+      'На Vercel не задан MONGODB_URI. Создайте бесплатный кластер MongoDB Atlas и добавьте строку подключения в Environment Variables.'
+    );
+  }
   const configuredUri = (process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/sinf8').trim();
 
   try {
@@ -175,7 +198,7 @@ export async function connectMongoDB(): Promise<void> {
     const isLocalDefault =
       configuredUri.includes('127.0.0.1:27017') || configuredUri.includes('localhost:27017');
 
-    if (!isLocalDefault) {
+    if (!isLocalDefault || IS_VERCEL) {
       console.error('❌ Ошибка подключения к внешнему MONGODB_URI:', err?.message || err);
       throw err;
     }
