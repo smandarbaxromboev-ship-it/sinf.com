@@ -1,0 +1,18 @@
+{
+  "name": "Sinfdosh — 1–11 классы",
+  "short_name": "Sinfdosh",
+  "description": "Умный дневник, проверенные учебники 1–11 классов и ИИ-репетитор с маскотом Доно",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#4f46e5",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

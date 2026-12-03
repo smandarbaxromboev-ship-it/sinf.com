@@ -1,0 +1,6 @@
+node_modules/
+dist/
+data/
+uploads/books/*
+uploads/cache/*
+.DS_Store

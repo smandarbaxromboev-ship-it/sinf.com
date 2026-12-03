@@ -1,0 +1,243 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  select,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+/* Предотвращаем авто-зум Safari на iPhone/iPad при фокусе в поля ввода */
+@media (max-width: 767px) {
+  input[type="text"],
+  input[type="url"],
+  input[type="search"],
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Скрытие полосы прокрутки у горизонтальных лент кнопок на телефонах и планшетах */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Безопасные отступы под вырезы экрана (iPhone / iPad / Android) */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* Живые плавные анимации маскота Доно */
+@keyframes mascotFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes mascotWingWave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+  75% {
+    transform: rotate(-14deg);
+  }
+}
+@keyframes mascotBlink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+.mascot-float {
+  animation: mascotFloat 3.4s ease-in-out infinite;
+}
+.mascot-wing-wave {
+  transform-origin: 32px 66px;
+  animation: mascotWingWave 2.4s ease-in-out infinite;
+}
+.mascot-blink {
+  transform-origin: 60px 54px;
+  animation: mascotBlink 4.8s ease-in-out infinite;
+}
+
+/* Анимация выезжающей нижней шторки на телефонах и планшетах */
+@keyframes sheetUp {
+  0% {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-sheet-up {
+  animation: sheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Smooth 3D book page-turn animations */
+@keyframes pageTurnNext {
+  0% {
+    opacity: 0.45;
+    transform: perspective(1400px) rotateY(-14deg) translateX(28px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) translateX(0) scale(1);
+  }
+}
+
+@keyframes pageTurnPrev {
+  0% {
+    opacity: 0.45;
+    transform: perspective(1400px) rotateY(14deg) translateX(-28px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1400px) rotateY(0deg) translateX(0) scale(1);
+  }
+}
+
+.animate-page-next {
+  animation: pageTurnNext 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: left center;
+}
+
+.animate-page-prev {
+  animation: pageTurnPrev 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: right center;
+}
+
+/* Markdown & KaTeX styling inside AI responses (Light & Dark Mode, Phone & Tablet safe) */
+.ai-markdown {
+  line-height: 1.62;
+  font-size: 0.94rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .ai-markdown {
+    font-size: 0.9rem;
+    line-height: 1.58;
+  }
+}
+.ai-markdown p {
+  margin-bottom: 0.6rem;
+}
+.ai-markdown p:last-child {
+  margin-bottom: 0;
+}
+.ai-markdown h1, .ai-markdown h2, .ai-markdown h3 {
+  font-weight: 700;
+  margin-top: 0.85rem;
+  margin-bottom: 0.4rem;
+}
+.ai-markdown ul, .ai-markdown ol {
+  padding-left: 1.25rem;
+  margin-bottom: 0.6rem;
+}
+.ai-markdown ul {
+  list-style-type: disc;
+}
+.ai-markdown ol {
+  list-style-type: decimal;
+}
+.ai-markdown li {
+  margin-bottom: 0.25rem;
+}
+.ai-markdown code {
+  background: rgba(99, 102, 241, 0.12);
+  color: #4f46e5;
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.35rem;
+  font-size: 0.86em;
+}
+.dark .ai-markdown code {
+  background: rgba(129, 140, 248, 0.18);
+  color: #a5b4fc;
+}
+.ai-markdown pre {
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.65rem;
+  overflow-x: auto;
+  max-width: 100%;
+  margin-bottom: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  -webkit-overflow-scrolling: touch;
+}
+.ai-markdown pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+.ai-markdown table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin-bottom: 0.75rem;
+  font-size: 0.85rem;
+  -webkit-overflow-scrolling: touch;
+}
+.ai-markdown th, .ai-markdown td {
+  border: 1px solid #cbd5e1;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+.dark .ai-markdown th, .dark .ai-markdown td {
+  border-color: #334155;
+}
+.ai-markdown th {
+  background: #f8fafc;
+  font-weight: 600;
+}
+.dark .ai-markdown th {
+  background: #1e293b;
+}
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding: 0.35rem 0;
+  -webkit-overflow-scrolling: touch;
+}
+.dark .katex {
+  color: #f1f5f9;
+}
