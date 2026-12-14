@@ -3,4 +3,8 @@ dist/
 data/
 uploads/books/*
 uploads/cache/*
+uploads/pages/*
+.env
+.env.*
+.vercel
 .DS_Store

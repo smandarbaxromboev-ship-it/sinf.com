@@ -29,6 +29,7 @@ import {
   BookOpen,
   FileText,
   Square,
+  Download,
 } from 'lucide-react';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -98,22 +99,35 @@ function usePageSource(book: Book, reload: number) {
     }
     setLoading(true);
     const open = async () => {
-      try {
-        task = pdfjsLib.getDocument({
-          url: `/api/books/${book.id}/pdf?v=${reload}`,
-          rangeChunkSize: 1048576,
-          disableAutoFetch: false,
-        });
-        const doc = await task.promise;
-        if (cancelled) return;
-        setPdfDoc(doc);
-        setTotal(doc.numPages);
-        setLoading(false);
-      } catch {
-        if (!cancelled) {
-          setError('pdf');
+      const candidateUrls =
+        !book.localFile && /^https:\/\//i.test(book.pdfUrl || '')
+          ? [book.pdfUrl, `/api/books/${book.id}/pdf?v=${reload}`]
+          : [`/api/books/${book.id}/pdf?v=${reload}`];
+
+      for (const candidateUrl of candidateUrls) {
+        try {
+          task = pdfjsLib.getDocument({
+            url: candidateUrl,
+            rangeChunkSize: 1048576,
+            disableAutoFetch: false,
+          });
+          const doc = await task.promise;
+          if (cancelled) return;
+          setPdfDoc(doc);
+          setTotal(doc.numPages);
           setLoading(false);
+          return;
+        } catch {
+          try {
+            task?.destroy();
+          } catch {
+            // ignore
+          }
         }
+      }
+      if (!cancelled) {
+        setError('pdf');
+        setLoading(false);
       }
     };
     open();
@@ -166,9 +180,15 @@ function usePageSource(book: Book, reload: number) {
     [imageMode, pdfDoc, pdfImgs, total, book.id]
   );
 
-  const markMissing = useCallback((n: number) => {
-    if (imageMode) setTotal((t) => (t > 0 ? Math.min(t, n - 1) : t));
-  }, [imageMode]);
+  const markMissing = useCallback(
+    (n: number) => {
+      // Никогда не обрезаем книгу, если у неё известно точное число страниц в каталоге!
+      if (imageMode && (!book.totalPages || n > book.totalPages) && n > 1) {
+        setTotal((t) => (t > 0 ? Math.min(t, n - 1) : t));
+      }
+    },
+    [imageMode, book.totalPages]
+  );
 
   return { total, loading, error, get, request, markMissing };
 }
@@ -183,41 +203,60 @@ const PageFace: React.FC<{
   register: (n: number, el: HTMLImageElement | null) => void;
   onRatio: (r: number) => void;
   onMissing: (n: number) => void;
-}> = ({ n, src, w, h, side, register, onRatio, onMissing }) => (
-  <div className="relative bg-[#fdfcf8] overflow-hidden" style={{ width: w, height: h }}>
-    {n > 0 && src && (
-      <img
-        ref={(el) => register(n, el)}
-        src={src}
-        alt=""
-        draggable={false}
-        onLoad={(e) => {
-          const img = e.currentTarget;
-          img.style.opacity = '1';
-          if (img.naturalWidth > 0) onRatio(img.naturalWidth / img.naturalHeight);
-        }}
-        onError={() => onMissing(n)}
-        className="absolute inset-0 w-full h-full object-fill select-none transition-opacity duration-200"
-        style={{ opacity: 0 }}
+}> = ({ n, src, w, h, side, register, onRatio, onMissing }) => {
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    setRetryCount(0);
+  }, [src, n]);
+
+  const effectiveSrc =
+    src && retryCount > 0
+      ? `${src}${src.includes('?') ? '&' : '?'}retry=${retryCount}`
+      : src;
+
+  return (
+    <div className="relative bg-[#fdfcf8] overflow-hidden" style={{ width: w, height: h }}>
+      {n > 0 && effectiveSrc && (
+        <img
+          ref={(el) => register(n, el)}
+          src={effectiveSrc}
+          alt=""
+          draggable={false}
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            img.style.opacity = '1';
+            if (img.naturalWidth > 0) onRatio(img.naturalWidth / img.naturalHeight);
+          }}
+          onError={() => {
+            if (retryCount < 2) {
+              window.setTimeout(() => setRetryCount((r) => r + 1), 350);
+            } else {
+              onMissing(n);
+            }
+          }}
+          className="absolute inset-0 w-full h-full object-fill select-none transition-opacity duration-200"
+          style={{ opacity: 0 }}
+        />
+      )}
+      {n > 0 && !effectiveSrc && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-slate-300" />
+        </div>
+      )}
+      <div
+        className="absolute inset-y-0 pointer-events-none"
+        style={
+          side === 'left'
+            ? { right: 0, width: '9%', background: 'linear-gradient(to left, rgba(0,0,0,0.22), transparent)' }
+            : side === 'right'
+            ? { left: 0, width: '9%', background: 'linear-gradient(to right, rgba(0,0,0,0.22), transparent)' }
+            : { left: 0, width: '4%', background: 'linear-gradient(to right, rgba(0,0,0,0.14), transparent)' }
+        }
       />
-    )}
-    {n > 0 && !src && (
-      <div className="absolute inset-0 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-slate-300" />
-      </div>
-    )}
-    <div
-      className="absolute inset-y-0 pointer-events-none"
-      style={
-        side === 'left'
-          ? { right: 0, width: '9%', background: 'linear-gradient(to left, rgba(0,0,0,0.22), transparent)' }
-          : side === 'right'
-          ? { left: 0, width: '9%', background: 'linear-gradient(to right, rgba(0,0,0,0.22), transparent)' }
-          : { left: 0, width: '4%', background: 'linear-gradient(to right, rgba(0,0,0,0.14), transparent)' }
-      }
-    />
-  </div>
-);
+    </div>
+  );
+};
 
 interface Props {
   initialBook: Book;
@@ -1284,6 +1323,17 @@ export const PdfReaderModal: React.FC<Props> = ({
               <button type="button" onClick={onToggleDarkMode} className="hidden sm:inline-flex p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-amber-300 cursor-pointer">
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
+            )}
+            {currentBook.pdfUrl && (
+              <a
+                href={currentBook.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={t.downloadPdfTitle}
+                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+              </a>
             )}
             <button type="button" onClick={() => setShowOffsetBar((v) => !v)} className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer">
               <SlidersHorizontal className="w-4 h-4" />

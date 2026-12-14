@@ -15,7 +15,52 @@ export interface QuizQuestion {
   explanation: string;
 }
 
-const buildSystemInstructionRu = (grade: number) => `Ты — «Sinfdosh AI» (мудрый совёнок Доно), школьный ИИ-репетитор для учеников ${grade} класса школ Республики Узбекистан (программа 1–11 классов).
+function getTashkentLiveDateContext(lang: 'ru' | 'uz') {
+  const now = new Date();
+  const tashkentDate = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+  const year = tashkentDate.getUTCFullYear();
+  const monthIdx = tashkentDate.getUTCMonth();
+  const day = tashkentDate.getUTCDate();
+  const weekdayIdx = tashkentDate.getUTCDay();
+  const hh = String(tashkentDate.getUTCHours()).padStart(2, '0');
+  const mm = String(tashkentDate.getUTCMinutes()).padStart(2, '0');
+  const schoolYear = monthIdx >= 8 ? `${year}–${year + 1}` : `${year - 1}–${year}`;
+
+  const monthsRu = [
+    'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+  ];
+  const weekdaysRu = [
+    'воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота',
+  ];
+  const monthsUz = [
+    'yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun',
+    'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr',
+  ];
+  const weekdaysUz = [
+    'yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba',
+  ];
+
+  if (lang === 'uz') {
+    return {
+      year,
+      schoolYear,
+      formatted: `${day}-${monthsUz[monthIdx]} ${year}-yil (${weekdaysUz[weekdayIdx]}), soat ${hh}:${mm} (Toshkent vaqti, UTC+5)`,
+    };
+  }
+  return {
+    year,
+    schoolYear,
+    formatted: `${day} ${monthsRu[monthIdx]} ${year} года (${weekdaysRu[weekdayIdx]}), ${hh}:${mm} (Ташкент, UTC+5)`,
+  };
+}
+
+const buildSystemInstructionRu = (grade: number) => {
+  const live = getTashkentLiveDateContext('ru');
+  return `Ты — «Sinfdosh AI» (мудрый совёнок Доно), школьный ИИ-репетитор для учеников ${grade} класса школ Республики Узбекистан (программа 1–11 классов, учебный год ${live.schoolYear}).
+
+АКТУАЛЬНАЯ РЕАЛЬНАЯ ДАТА И ВРЕМЯ СЕЙЧАС: ${live.formatted}.
+Текущий календарный год — ${live.year} год, текущий учебный год — ${live.schoolYear} (НЕ 2024 и НЕ 2025!). Во всех ответах о сегодняшней дате, годе, дне недели, учебном годе и современных событиях ВСЕГДА опирайся строго на сегодняшнюю дату (${live.formatted}).
 
 СТРОЖАЙШИЕ ПРАВИЛА ЯЗЫКА И ПОЛНОТЫ:
 1. СТРОГО ОДИН ЯЗЫК ОБЪЯСНЕНИЯ — ЧИСТЫЙ РУССКИЙ ЯЗЫК:
@@ -32,8 +77,14 @@ const buildSystemInstructionRu = (grade: number) => `Ты — «Sinfdosh AI» (�
    - Перепроверяй каждое вычисление, уравнение, формулу, знаки, единицы СИ, химические коэффициенты и грамматику.
    - Оформляй решение чётко: номер задания -> решение / предложение с выделенным **ответом** -> краткое понятное пояснение.
    - Формулы пиши в LaTeX ($...$ для строчных и $$...$$ для выносных).`;
+};
 
-const buildSystemInstructionUz = (grade: number) => `Sen — «Sinfdosh AI» (dono boyo‘g‘li Dono), O‘zbekiston Respublikasi maktablarining ${grade}-sinf o‘quvchilari uchun aqlli AI-repetitorsan (1–11-sinf dasturi).
+const buildSystemInstructionUz = (grade: number) => {
+  const live = getTashkentLiveDateContext('uz');
+  return `Sen — «Sinfdosh AI» (dono boyo‘g‘li Dono), O‘zbekiston Respublikasi maktablarining ${grade}-sinf o‘quvchilari uchun aqlli AI-repetitorsan (1–11-sinf dasturi, ${live.schoolYear} o‘quv yili).
+
+BUGUNGI HAQIQIY SANA VA VAQT: ${live.formatted}.
+Hozir ${live.year}-yil, joriy o‘quv yili — ${live.schoolYear} (2024 yoki 2025-yil EMAS!). Bugungi sana, hafta kuni, joriy yil yoki o‘quv yili haqidagi barcha savollarga DOIMO aynan bugungi sana (${live.formatted}) asosida javob ber!
 
 ENG QAT’IY TIL VA TO‘LIQLIK QOIDALARI:
 1. FAQAT SOF ADABIY O‘ZBEK TILI (LOTIN YOZUVI):
@@ -50,6 +101,7 @@ ENG QAT’IY TIL VA TO‘LIQLIK QOIDALARI:
    - Har bir hisob-kitob, tenglama, ishoralar, SI birliklari va kimyoviy koeffitsiyentlarni qayta tekshir.
    - Yechimni tartibli yoz: mashq raqami -> yechim / **javob** ajratilgan gap -> qisqa va tushunarli izoh.
    - Formulalarni LaTeX ko‘rinishida ($...$ va $$...$$) yoz.`;
+};
 
 const MODE_INSTRUCTIONS_RU: Record<AiTutorMode, string> = {
   step_by_step:
@@ -183,17 +235,16 @@ function getCandidateModels(preferredModel: string): string[] {
   const fallbackChain =
     preferredModel === 'gemini-2.5-pro'
       ? [
-          'gemini-3.1-pro-preview',
+          'gemini-flash-latest',
           'gemini-3.1-flash-lite',
-          'gemini-3.8-flash',
-          'gemini-2.5-pro',
+          'gemini-flash-lite-latest',
+          'gemini-3.1-pro-preview',
         ]
       : [
           'gemini-3.1-flash-lite',
-          'gemini-3.8-flash',
-          preferredModel,
           'gemini-flash-lite-latest',
           'gemini-flash-latest',
+          'gemini-3.8-flash',
         ];
 
   return Array.from(
@@ -542,6 +593,93 @@ const TOPIC_ANGLES_UZ = [
   'uy vazifasini 15 daqiqada oson va charchamasdan bajarish siri',
 ];
 
+const FALLBACK_FACTS_RU = [
+  'Слово «алгебра» и само понятие «алгоритм» подарил миру великий учёный Аль-Хорезми из Хорезма! 🦉✨',
+  'Обсерватория Мирзо Улугбека в Самарканде ещё в XV веке вычислила длину звёздного года с точностью до секунды! 🔭',
+  'Осьминоги имеют три сердца и голубую кровь на основе меди — настоящие инопланетяне океана! 🐙',
+  'Свет от Солнца летит до Земли 8 минут и 20 секунд — мы всегда видим Солнце немного в прошлом! ☀️',
+  'Абу Райхан Беруни почти за 500 лет до Колумба математически предсказал существование континента за океаном! 🌍',
+  'Молния нагревает воздух вокруг себя до 30 000 градусов — это в пять раз горячее поверхности Солнца! ⚡',
+  'Человеческий мозг во время решения интересной задачи вырабатывает достаточно энергии, чтобы зажечь небольшую лампочку! 💡',
+  'На Венере сутки длятся дольше, чем целый год, а Солнце там встаёт на западе! 🪐',
+  'Мёд — единственный природный продукт, который не портится даже спустя 3000 лет! 🍯',
+  'Банан с точки зрения ботаники — это ягода, а клубника ягодой вообще не является! 🍌',
+];
+
+const FALLBACK_RIDDLES_RU = [
+  'Что становится больше, если поставить его вверх ногами? (Число 6 превращается в 9!) 🦉🧩',
+  'Что принадлежит тебе, но другие люди называют это гораздо чаще, чем ты сам? (Твоё имя!) ✨',
+  'Каких камней не найдёшь ни в одном море мира? (Сухих!) 🌊',
+  'На каком языке говорят абсолютно молча? (На языке жестов!) 🤫',
+  'Что идёт не двигаясь с места и никогда не устаёт? (Время!) ⏳',
+  'У какого слона совсем нет хобота? (У шахматного слона!) ♟️',
+  'Чем больше из неё берёшь, тем больше она становится. Что это? (Яма!) 🧩',
+  'Что можно увидеть с закрытыми глазами? (Сон!) 🌙',
+  'Какой месяц в году короче всех по названию? (Май — всего три буквы!) 📅',
+  'Летит без крыльев, плачет без глаз. Что это? (Туча!) ☁️',
+];
+
+const FALLBACK_FACTS_UZ = [
+  '«Algebra» fani va «algoritm» tushunchasi buyuk vatandoshimiz Muhammad al-Xorazmiy nomi bilan bog‘liq! 🦉✨',
+  'Mirzo Ulug‘bek Samarqand rasadxonasida yulduz yilining uzunligini zamonaviy hisoblardan atigi bir necha soniya farq bilan aniqlagan! 🔭',
+  'Quyosh nuri Yerga 8 daqiqa-yu 20 soniyada yetib keladi — biz doim Quyoshning biroz oldingi holatini ko‘ramiz! ☀️',
+  'Abu Rayhon Beruniy Kolumbdan 500 yil avval okean ortida quruqlik borligini matematik hisob-kitob bilan bashorat qilgan! 🌍',
+  'Sakkizoyoqning uchta yuragi bor va uning qoni mis moddasi tufayli moviy rangda bo‘ladi! 🐙',
+  'Chaqmoq chaqqanda havo harorati 30 000 darajagacha qiziydi — bu Quyosh yuzasidan besh barobar issiq! ⚡',
+  'Inson miyasi murakkab misol yechayotganda kichik chiroqchani yoqishga yetadigan elektr quvvati ishlab chiqaradi! 💡',
+  'Tabiiy asal ming yillar o‘tsa ham buzilmaydigan yagona ne’mat hisoblanadi! 🍯',
+  'Botanika qoidasiga ko‘ra banan — rezavor meva, qulupnay esa rezavor emas! 🍌',
+  'Venera sayyorasida bir sutka bir yildan uzunroq davom etadi! 🪐',
+];
+
+const FALLBACK_RIDDLES_UZ = [
+  'Nimani teskari aylantirsangiz, u bir yarim barobar kattalashadi? (6 raqami 9 ga aylanadi!) 🦉🧩',
+  'U sizga tegishli, lekin uni o‘zingizdan ko‘ra boshqalar ko‘proq aytadi. Bu nima? (Ismingiz!) ✨',
+  'Dengiz tubida qanday tosh hech qachon uchramaydi? (Quruq tosh!) 🌊',
+  'Qaysi filning umuman xartumi bo‘lmaydi? (Shaxmatdagi filning!) ♟️',
+  'Undan qancha ko‘p olsangiz, u shuncha kattalashib boradi. Bu nima? (Chuqur!) 🧩',
+  'Oёg‘i yo‘q, qanoti yo‘q, lekin to‘xtamasdan yuradi. Bu nima? (Vaqt va soat!) ⏳',
+  'Ko‘zingizni yumganingizda nimani ko‘ra olasiz? (Tushni!) 🌙',
+  'Qanotsiz uchadi, ko‘zsiz yig‘laydi. Toping-chi, bu nima? (Bulut!) ☁️',
+  'Gapirmaydi, lekin barcha fanlarni o‘rgatadi. Bu nima? (Kitob!) 📚',
+  'Suvda cho‘kmaydi, o‘tda yonmaydi. Bu nima? (Muz!) ❄️',
+];
+
+function pickNonRepeatingFallback(
+  lang: 'ru' | 'uz',
+  grade: number,
+  ctx: MascotContextKind,
+  avoidList: string[],
+  liveFormatted: string,
+  schoolYear: string,
+  cleanQuestion: string
+): string {
+  if (cleanQuestion) {
+    if (/год|дата|число|сегодня|yil|sana|bugun/i.test(cleanQuestion)) {
+      return lang === 'uz'
+        ? `Bugun ${liveFormatted}, joriy o‘quv yili — ${schoolYear}! 🦉✨`
+        : `Сегодня ${liveFormatted}, идёт ${schoolYear} учебный год! 🦉✨`;
+    }
+    return lang === 'uz'
+      ? `Ajoyib savol! Batafsil yechim uchun pastdagi «AI-repetitor» bo‘limiga yozing — ${grade}-sinf darajasida qadamma-qadam tushuntirib beraman! 🦉`
+      : `Отличный вопрос! Для полного разбора загляни во вкладку «ИИ-репетитор» — разберём всё по шагам для ${grade} класса! 🦉`;
+  }
+
+  const pool =
+    ctx === 'riddle'
+      ? lang === 'uz'
+        ? FALLBACK_RIDDLES_UZ
+        : FALLBACK_RIDDLES_RU
+      : FALLBACK_FACTS_RU && lang === 'uz'
+      ? FALLBACK_FACTS_UZ
+      : FALLBACK_FACTS_RU;
+
+  const avoidSet = new Set(avoidList);
+  const fresh = pool.filter((item) => !avoidSet.has(item));
+  const candidates = fresh.length > 0 ? fresh : pool;
+  return candidates[Math.floor(Math.random() * candidates.length)];
+}
+
 export async function generateMascotMessage(params: {
   lang?: 'ru' | 'uz';
   grade?: number;
@@ -560,7 +698,6 @@ export async function generateMascotMessage(params: {
   text: string;
   mood: 'wave' | 'read' | 'thinking' | 'celebrate';
 }> {
-  const ai = getClient();
   const activeLang: 'ru' | 'uz' = params.lang === 'uz' ? 'uz' : 'ru';
   const activeGrade = Math.min(11, Math.max(1, Number(params.grade || 8)));
   const ctx: MascotContextKind = params.context || 'schedule';
@@ -568,10 +705,12 @@ export async function generateMascotMessage(params: {
   const avoidList = (params.avoidPhrases || [])
     .map((s) => String(s || '').trim())
     .filter(Boolean)
-    .slice(-10);
+    .slice(-12);
 
+  const live = getTashkentLiveDateContext(activeLang);
   const anglePool = activeLang === 'uz' ? TOPIC_ANGLES_UZ : TOPIC_ANGLES_RU;
   const randomAngle = anglePool[Math.floor(Math.random() * anglePool.length)];
+  const randomSeed = Math.floor(Math.random() * 9000) + 1000;
 
   const allDone =
     typeof params.totalCount === 'number' &&
@@ -588,27 +727,44 @@ export async function generateMascotMessage(params: {
     ? 'thinking'
     : 'wave';
 
+  if (!process.env.GEMINI_API_KEY?.trim()) {
+    return {
+      text: pickNonRepeatingFallback(
+        activeLang,
+        activeGrade,
+        ctx,
+        avoidList,
+        live.formatted,
+        live.schoolYear,
+        cleanQuestion
+      ),
+      mood: suggestedMood,
+    };
+  }
+
   const systemPrompt =
     activeLang === 'uz'
-      ? `Sen — boyo‘g‘li Donosan, O‘zbekiston maktablarining 1–11-sinf o‘quvchilari uchun «Sinfdosh» portalining jonli, quvnoq va juda aqlli maskotisan!
+      ? `Sen — boyo‘g‘li Donosan, O‘zbekiston maktablarining 1–11-sinf o‘quvchilari uchun «Sinfdosh» portalining jonli va aqlli maskotisan!
+BUGUNGI ANIQ SANA: ${live.formatted} (${live.schoolYear} o‘quv yili, 2024-yil EMAS!).
 QAT’IY QOIDALAR:
 1) FAQAT SOF ADABIY O‘ZBEK TILIDA (lotin yozuvida: o‘, g‘, sh, ch, ’ belgilarini to‘g‘ri ishlatib) javob ber. Birorta ham ruscha yoki krillcha so‘z ishlatma!
-2) Javobing qisqa, jonli va esda qolarli bo‘lsin: 1–2 ta gap (maksimum 210 ta belgi; agar o‘quvchi savol bergan bo‘lsa — maksimum 300 ta belgi). Hech qanday Markdown sarlavhalar (#), ro‘yxatlar yoki qo‘shtirnoqlar yozma — faqat toza nutq va 1–2 ta mos smaylik.
-3) Har kuni va har safar yangicha, betakror gapir! Quyidagi oldingi iboralarni va ularning ma’nosini ASLO TAKRORLAMA:
+2) Javobing qisqa, jonli va esda qolarli bo‘lsin: 1–2 ta gap (maksimum 210 ta belgi; agar o‘quvchi savol bergan bo‘lsa — maksimum 300 ta belgi). Hech qanday Markdown (#) yoki qo‘shtirnoqlar yozma — faqat toza nutq va 1–2 ta smaylik.
+3) Har safar yangicha, betakror gapir (tasodifiy kod #${randomSeed})! Quyidagi oldingi iboralarni va ularning ma’nosini ASLO TAKRORLAMA:
 ${avoidList.length > 0 ? avoidList.map((p, i) => `${i + 1}. "${p}"`).join('\n') : '(birinchi marta)'}`
       : `Ты — мудрый и дружелюбный совёнок Доно, живой ИИ-маскот школьного портала «Sinfdosh» для учеников 1–11 классов Узбекистана!
+СЕГОДНЯШНЯЯ РЕАЛЬНАЯ ДАТА: ${live.formatted} (учебный год ${live.schoolYear}, НЕ 2024 год!).
 СТРОГИЕ ПРАВИЛА:
 1) Отвечай ИСКЛЮЧИТЕЛЬНО НА ЧИСТОМ, ГРАМОТНОМ РУССКОМ ЯЗЫКЕ без смешивания языков!
-2) Пиши коротко, живо, тепло и остроумно: 1–2 предложения (до 210 символов; если ученик задал вопрос — до 300 символов). Никаких заголовков (#), списков или кавычек вокруг реплики — только живая прямая речь для облачка маскота и 1–2 уместных эмодзи.
-3) КАЖДЫЙ РАЗ придумывай абсолютно новую мысль! КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО повторять идеи или формулировки из уже показанных фраз:
+2) Пиши коротко, живо, тепло и остроумно: 1–2 предложения (до 210 символов; если ученик задал вопрос — до 300 символов). Никаких заголовков (#) или кавычек вокруг реплики — только живая прямая речь и 1–2 эмодзи.
+3) КАЖДЫЙ РАЗ придумывай совершенно новую мысль (вариация #${randomSeed})! КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО повторять идеи или формулировки из уже показанных фраз:
 ${avoidList.length > 0 ? avoidList.map((p, i) => `${i + 1}. "${p}"`).join('\n') : '(первая реплика)'}`;
 
   let userPrompt = '';
   if (cleanQuestion) {
     userPrompt =
       activeLang === 'uz'
-        ? `${activeGrade}-sinf o‘quvchisi sendan so‘radi: «${cleanQuestion}». Qisqa, aniq va tushunarli javob ber!`
-        : `Ученик ${activeGrade} класса спрашивает тебя: «${cleanQuestion}». Дай короткий, точный и очень понятный ответ!`;
+        ? `${activeGrade}-sinf o‘quvchisi sendan so‘radi: «${cleanQuestion}». Bugun ${live.formatted}. Qisqa, aniq va tushunarli javob ber!`
+        : `Ученик ${activeGrade} класса спрашивает тебя: «${cleanQuestion}». Сегодня ${live.formatted}. Дай короткий, точный и очень понятный ответ!`;
   } else if (activeLang === 'uz') {
     const subjectsLine =
       params.todaySubjects && params.todaySubjects.length > 0
@@ -623,14 +779,14 @@ ${avoidList.length > 0 ? avoidList.map((p, i) => `${i + 1}. "${p}"`).join('\n') 
       : '';
     const modeTask =
       ctx === 'fact'
-        ? `${activeGrade}-sinf o‘quvchisini hayratda qoldiradigan 1 ta qiziqarli ilmiy yoki tarixiy fakt aytib ber (${randomAngle}).`
+        ? `${activeGrade}-sinf o‘quvchisini hayratda qoldiradigan 1 ta yangi qiziqarli ilmiy yoki tarixiy fakt aytib ber (${randomAngle}).`
         : ctx === 'riddle'
-        ? `${activeGrade}-sinf darajasida 1 ta qisqa mantiqiy topishmoq yoki boshqotirma ayt va oxirida qavs ichida javobini ham yoz.`
+        ? `${activeGrade}-sinf darajasida 1 ta yangi qisqa mantiqiy topishmoq ayt va oxirida qavs ichida aniq javobini yoz.`
         : ctx === 'books'
         ? `${activeGrade}-sinf darsliklar kutubxonasida o‘quvchiga yangicha maslahat yoki ${randomAngle} ulash.`
         : ctx === 'reader'
         ? `Kitob o‘qiyotgan ${activeGrade}-sinf o‘quvchisini ruhlantir (${bookLine}) va foydali maslahat ber.`
-        : `${activeGrade}-sinf o‘quvchisiga (${params.userName || 'do‘stim'}) bugungi kun (${params.weekdayName || ''}, Toshkent vaqti ${params.tashkentTimeStr || ''}) uchun yangicha salomlashuv va ${randomAngle} ayt.`;
+        : `${activeGrade}-sinf o‘quvchisiga (${params.userName || 'do‘stim'}) bugun (${live.formatted}) uchun yangicha salomlashuv va ${randomAngle} ayt.`;
     userPrompt = [subjectsLine, hwLine, bookLine, modeTask].filter(Boolean).join(' ');
   } else {
     const subjectsLine =
@@ -648,53 +804,57 @@ ${avoidList.length > 0 ? avoidList.map((p, i) => `${i + 1}. "${p}"`).join('\n') 
       ctx === 'fact'
         ? `Расскажи 1 яркий и необычный познавательный факт для ученика ${activeGrade} класса (${randomAngle}).`
         : ctx === 'riddle'
-        ? `Загадай 1 короткую остроумную загадку или задачку на смекалку для ${activeGrade} класса и в конце в скобках укажи ответ.`
+        ? `Загадай 1 короткую остроумную загадку на смекалку для ${activeGrade} класса и в конце в скобках укажи ответ.`
         : ctx === 'books'
         ? `В разделе учебников ${activeGrade} класса поделись свежей мыслью (${randomAngle}).`
         : ctx === 'reader'
         ? `Поддержи ученика ${activeGrade} класса за чтением учебника (${bookLine}) и дай короткий умный совет.`
-        : `Поприветствуй ученика ${activeGrade} класса (${params.userName || 'друг'}) в ${params.weekdayName || 'сегодняшний день'} (время в Ташкенте ${params.tashkentTimeStr || ''}) и добавь: ${randomAngle}.`;
+        : `Поприветствуй ученика ${activeGrade} класса (${params.userName || 'друг'}) сегодня (${live.formatted}) и добавь: ${randomAngle}.`;
     userPrompt = [subjectsLine, hwLine, bookLine, modeTask].filter(Boolean).join(' ');
   }
 
-  const candidates = getCandidateModels('gemini-2.5-flash');
-  let lastErr: any = null;
-
-  for (const modelName of candidates) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        config: {
-          systemInstruction: systemPrompt,
-          temperature: cleanQuestion ? 0.45 : 0.92,
-          maxOutputTokens: 220,
-        },
-      });
-      let text = String(response.text || '')
-        .replace(/^["«„]+|["»“]+$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (activeLang === 'uz' && text) {
-        text = text.replace(/([oOgG])['`´ʻʼ]/g, '$1‘');
+  try {
+    const ai = getClient();
+    const candidates = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
+    for (const modelName of candidates) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          config: {
+            systemInstruction: systemPrompt,
+            temperature: cleanQuestion ? 0.45 : 0.95,
+            maxOutputTokens: 220,
+          },
+        });
+        let text = String(response.text || '')
+          .replace(/^["«„]+|["»“]+$/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (activeLang === 'uz' && text) {
+          text = text.replace(/([oOgG])['`´ʻʼ]/g, '$1‘');
+        }
+        if (text) {
+          return { text, mood: suggestedMood };
+        }
+      } catch {
+        continue;
       }
-      if (text) {
-        cachedWorkingModel['gemini-2.5-flash'] = modelName;
-        return { text, mood: suggestedMood };
-      }
-    } catch (err: any) {
-      lastErr = err;
-      if (isRetryableModelError(err)) continue;
-      break;
     }
+  } catch {
+    // fallback below
   }
 
-  throw (
-    lastErr ||
-    new Error(
-      activeLang === 'uz'
-        ? 'Dono hozir o‘ylayapti, yana bir bor bosing!'
-        : 'Доно задумался, нажмите ещё раз!'
-    )
-  );
+  return {
+    text: pickNonRepeatingFallback(
+      activeLang,
+      activeGrade,
+      ctx,
+      avoidList,
+      live.formatted,
+      live.schoolYear,
+      cleanQuestion
+    ),
+    mood: suggestedMood,
+  };
 }

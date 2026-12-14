@@ -8,6 +8,13 @@ import {
   CalendarDays,
   GraduationCap,
   ShieldCheck,
+  Rocket,
+  User,
+  Lock,
+  Eye,
+  EyeOff,
+  LogIn,
+  UserPlus,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { Mascot } from './Mascot';
@@ -35,7 +42,7 @@ interface Props {
 const GRADES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
 const GoogleIcon = () => (
-  <svg className="w-5 h-5" viewBox="0 0 24 24">
+  <svg className="w-4 h-4" viewBox="0 0 24 24">
     <path
       fill="#4285F4"
       d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -69,12 +76,77 @@ export const LoginScreen: React.FC<Props> = ({
   const t = UI_TEXT[lang];
   const [selectedRole, setSelectedRole] = useState<UserRole>('student');
   const [selectedGrade, setSelectedGrade] = useState<number>(initialGrade);
-  const [busy, setBusy] = useState(false);
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login');
+  const [nameInput, setNameInput] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busyMode, setBusyMode] = useState<'guest' | 'password' | 'google' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const pickGrade = (g: number) => {
     setSelectedGrade(g);
     onChangeGrade?.(g);
+  };
+
+  const parseJsonResponse = async (res: Response) => {
+    const rawText = await res.text();
+    try {
+      return JSON.parse(rawText);
+    } catch {
+      throw new Error(t.loginGoogleDefaultErr);
+    }
+  };
+
+  const handleGuestLogin = async () => {
+    setError(null);
+    setBusyMode('guest');
+    try {
+      const res = await fetch('/api/auth/guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          role: selectedRole,
+          lang,
+          grade: selectedGrade,
+        }),
+      });
+      const data = await parseJsonResponse(res);
+      if (!res.ok) throw new Error(data?.error || t.loginGoogleDefaultErr);
+      await onGoogleSuccess();
+    } catch (e: any) {
+      setError(e?.message || t.loginGoogleDefaultErr);
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusyMode('password');
+    try {
+      const endpoint = authTab === 'register' ? '/api/auth/register' : '/api/auth/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: username.trim(),
+          password,
+          name: authTab === 'register' ? nameInput.trim() : undefined,
+          role: selectedRole,
+          lang,
+          grade: selectedGrade,
+        }),
+      });
+      const data = await parseJsonResponse(res);
+      if (!res.ok) throw new Error(data?.error || t.loginGoogleDefaultErr);
+      await onGoogleSuccess();
+    } catch (e: any) {
+      setError(e?.message || t.loginGoogleDefaultErr);
+    } finally {
+      setBusyMode(null);
+    }
   };
 
   const handleGoogle = () => {
@@ -89,14 +161,14 @@ export const LoginScreen: React.FC<Props> = ({
       return;
     }
 
-    setBusy(true);
+    setBusyMode('google');
     try {
       const client = gis.initTokenClient({
         client_id: googleClientId,
         scope: 'openid email profile',
         callback: async (resp: { access_token?: string; error?: string }) => {
           if (!resp.access_token) {
-            setBusy(false);
+            setBusyMode(null);
             if (resp.error && resp.error !== 'access_denied') redirectFallback();
             return;
           }
@@ -111,49 +183,40 @@ export const LoginScreen: React.FC<Props> = ({
                 grade: selectedGrade,
               }),
             });
-            const rawText = await res.text();
-            let data: any = null;
-            try {
-              data = JSON.parse(rawText);
-            } catch {
-              throw new Error(
-                lang === 'uz'
-                  ? `Server javob bermadi. Saytni https://onrender.com manzilida oching va server ishlayotganini tekshiring.`
-                  : `Сервер не ответил корректно. Откройте сайт по адресу https://onrender.com и убедитесь, что сервер запущен.`
-              );
-            }
-            if (!res.ok) throw new Error(data.error || t.loginGoogleDefaultErr);
+            const data = await parseJsonResponse(res);
+            if (!res.ok) throw new Error(data?.error || t.loginGoogleDefaultErr);
             await onGoogleSuccess();
           } catch (e: any) {
             setError(e?.message || t.loginGoogleDefaultErr);
           } finally {
-            setBusy(false);
+            setBusyMode(null);
           }
         },
         error_callback: () => {
-          setBusy(false);
+          setBusyMode(null);
           redirectFallback();
         },
       });
       client.requestAccessToken({ prompt: 'select_account' });
     } catch {
-      setBusy(false);
+      setBusyMode(null);
       redirectFallback();
     }
   };
 
   const shownError = error || authError;
+  const busy = busyMode !== null;
 
   return (
-    <div className="min-h-dvh bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 flex flex-col justify-between p-3 sm:p-6 safe-top safe-bottom">
-      <div className="w-full max-w-4xl mx-auto flex items-center justify-end gap-2 pb-2">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col p-3 sm:p-4 safe-top safe-bottom">
+      <div className="max-w-4xl w-full mx-auto flex items-center justify-end gap-2 pt-1 pb-2 sm:pb-3">
         {onChangeLang && (
-          <div className="flex items-center bg-white/10 backdrop-blur-md p-0.5 rounded-full text-xs font-bold text-white border border-white/15">
+          <div className="flex items-center bg-white/10 backdrop-blur-md p-0.5 rounded-xl border border-white/15">
             <button
               type="button"
               onClick={() => onChangeLang('ru')}
-              className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-                lang === 'ru' ? 'bg-white text-slate-950 shadow-xs' : 'text-white/80 hover:text-white'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                lang === 'ru' ? 'bg-white text-slate-900 shadow-xs' : 'text-indigo-100 hover:text-white'
               }`}
             >
               Рус
@@ -161,23 +224,26 @@ export const LoginScreen: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onChangeLang('uz')}
-              className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
-                lang === 'uz' ? 'bg-white text-slate-950 shadow-xs' : 'text-white/80 hover:text-white'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                lang === 'uz' ? 'bg-white text-slate-900 shadow-xs' : 'text-indigo-100 hover:text-white'
               }`}
             >
               O‘zb
             </button>
           </div>
         )}
-
         {onToggleDarkMode && (
           <button
             type="button"
             onClick={onToggleDarkMode}
             title={t.darkModeTitle}
-            className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white border border-white/15 active:scale-95 cursor-pointer"
+            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-100 border border-white/15 transition cursor-pointer"
           >
-            {darkMode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
+            {darkMode ? (
+              <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300" />
+            ) : (
+              <Moon className="w-4 h-4 sm:w-5 sm:h-5" />
+            )}
           </button>
         )}
       </div>
@@ -220,13 +286,13 @@ export const LoginScreen: React.FC<Props> = ({
 
         <div className="md:col-span-7 p-5 sm:p-7 flex flex-col justify-center bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
           <h2 className="text-xl sm:text-2xl font-extrabold">{t.loginHeading}</h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 mb-3.5">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 mb-3">
             {t.loginSubtitle}
           </p>
 
           {/* Выбор класса 1–11 */}
-          <div className="mb-4">
-            <div className="text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-2">
+          <div className="mb-3">
+            <div className="text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1.5">
               {t.selectGradeLabel}{' '}
               <span className="text-indigo-600 dark:text-indigo-400">
                 {t.gradeFull(selectedGrade)}
@@ -240,7 +306,7 @@ export const LoginScreen: React.FC<Props> = ({
                     key={g}
                     type="button"
                     onClick={() => pickGrade(g)}
-                    className={`min-h-[38px] rounded-xl text-xs font-extrabold transition active:scale-95 cursor-pointer ${
+                    className={`min-h-[36px] rounded-xl text-xs font-extrabold transition active:scale-95 cursor-pointer ${
                       active
                         ? 'bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-400/50'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-slate-700'
@@ -253,11 +319,12 @@ export const LoginScreen: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 mb-4">
+          {/* Выбор роли: Ученик | Староста */}
+          <div className="grid grid-cols-2 gap-2 mb-3.5">
             <button
               type="button"
               onClick={() => setSelectedRole('student')}
-              className={`p-3 rounded-2xl border text-left transition active:scale-[0.98] cursor-pointer ${
+              className={`p-2.5 rounded-2xl border text-left transition active:scale-[0.98] cursor-pointer ${
                 selectedRole === 'student'
                   ? 'border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/60 ring-2 ring-indigo-500/30'
                   : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -275,7 +342,7 @@ export const LoginScreen: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setSelectedRole('starosta')}
-              className={`p-3 rounded-2xl border text-left transition active:scale-[0.98] cursor-pointer ${
+              className={`p-2.5 rounded-2xl border text-left transition active:scale-[0.98] cursor-pointer ${
                 selectedRole === 'starosta'
                   ? 'border-amber-500 bg-amber-50/80 dark:bg-amber-950/50 ring-2 ring-amber-500/30'
                   : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -292,34 +359,154 @@ export const LoginScreen: React.FC<Props> = ({
           </div>
 
           {shownError && (
-            <div className="mb-3.5 p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs">
+            <div className="mb-3 p-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs">
               <b>{t.loginErrorPrefix}</b> {shownError}
             </div>
           )}
 
+          {/* 1) Мгновенный вход в 1 клик БЕЗ АККАУНТА */}
           <button
             type="button"
-            onClick={handleGoogle}
+            onClick={handleGuestLogin}
             disabled={busy}
-            className="w-full min-h-[48px] flex items-center justify-center gap-3 px-4 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white shadow-md transition font-bold text-sm disabled:opacity-60 cursor-pointer"
+            className="w-full min-h-[46px] flex items-center justify-center gap-2.5 px-4 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 active:scale-[0.99] text-white shadow-md transition font-extrabold text-sm disabled:opacity-60 cursor-pointer"
           >
-            {busy ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
+            {busyMode === 'guest' ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <span className="p-1 rounded-full bg-white shrink-0">
-                <GoogleIcon />
-              </span>
+              <Rocket className="w-4 h-4 shrink-0" />
             )}
             <span className="truncate">
-              {selectedRole === 'starosta' ? t.loginGoogleStarostaBtn : t.loginGoogleStudentBtn} •{' '}
-              {t.gradeShort(selectedGrade)}
+              {t.guestEnterBtn} • {selectedRole === 'starosta' ? t.roleStarosta : t.roleStudent} (
+              {t.gradeShort(selectedGrade)})
             </span>
           </button>
-        </div>
-      </div>
 
-      <div className="sm:hidden text-center text-[11px] text-indigo-200/80 pt-2">
-        {t.loginRegionFooter}
+          {/* Разделитель */}
+          <div className="flex items-center gap-2.5 my-3">
+            <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide">
+              {t.orWithAccountLabel}
+            </span>
+            <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+          </div>
+
+          {/* 2) Вход / Регистрация по логину и паролю */}
+          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900 mb-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('login');
+                  setError(null);
+                }}
+                className={`py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  authTab === 'login'
+                    ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {t.loginTabSignIn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('register');
+                  setError(null);
+                }}
+                className={`py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  authTab === 'register'
+                    ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {t.loginTabRegister}
+              </button>
+            </div>
+
+            <form onSubmit={handlePasswordSubmit} className="space-y-2">
+              {authTab === 'register' && (
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={nameInput}
+                    onChange={(e) => setNameInput(e.target.value)}
+                    placeholder={t.loginNamePlaceholder}
+                    className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              )}
+
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t.loginUsernamePlaceholder}
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete={authTab === 'register' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t.loginPasswordPlaceholder}
+                  className="w-full pl-9 pr-9 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full min-h-[42px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-extrabold text-xs shadow-sm transition disabled:opacity-60 cursor-pointer"
+              >
+                {busyMode === 'password' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : authTab === 'register' ? (
+                  <UserPlus className="w-4 h-4" />
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span>
+                  {authTab === 'register' ? t.loginSubmitRegister : t.loginSubmitSignIn}
+                </span>
+              </button>
+            </form>
+          </div>
+
+          {/* 3) Опциональный вход через Google */}
+          {googleClientId && (
+            <button
+              type="button"
+              onClick={handleGoogle}
+              disabled={busy}
+              className="mt-2.5 w-full min-h-[38px] flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold transition disabled:opacity-60 cursor-pointer"
+            >
+              {busyMode === 'google' ? <Loader2 className="w-4 h-4 animate-spin" /> : <GoogleIcon />}
+              <span className="truncate">
+                {selectedRole === 'starosta' ? t.loginGoogleStarostaBtn : t.loginGoogleStudentBtn}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

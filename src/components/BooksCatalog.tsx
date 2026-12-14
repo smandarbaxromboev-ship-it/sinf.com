@@ -13,6 +13,7 @@ import {
   X,
   RotateCcw,
   Sparkles,
+  Download,
 } from 'lucide-react';
 
 interface Props {
@@ -376,6 +377,18 @@ export const BooksCatalog: React.FC<Props> = ({
                 <BookOpen className="w-4 h-4 shrink-0" />
                 {t.openPdfBtn}
               </button>
+
+              {book.pdfUrl && (
+                <a
+                  href={book.pdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={t.downloadPdfTitle}
+                  className="min-h-[42px] inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 active:scale-95 text-indigo-600 dark:text-indigo-400 transition"
+                >
+                  <Download className="w-4 h-4" />
+                </a>
+              )}
 
               <button
                 type="button"

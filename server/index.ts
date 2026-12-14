@@ -9,10 +9,15 @@ import multer from 'multer';
 import mongoose from 'mongoose';
 import { execFile } from 'node:child_process';
 import { Readable } from 'node:stream';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   connectMongoDB,
+  isMongoReady,
+  getFallbackStore,
+  saveFallbackStore,
+  getSeedBooksAsDocs,
   UserModel,
   BookModel,
   LessonModel,
@@ -69,10 +74,70 @@ const upload = multer({
 
 interface JwtPayload {
   userId: string;
+  username?: string;
+  name?: string;
+  email?: string;
+  role?: 'student' | 'starosta';
+  grade?: number;
+  preferredLang?: 'ru' | 'uz';
 }
 
-function signToken(userId: string): string {
-  return jwt.sign({ userId } satisfies JwtPayload, JWT_SECRET, { expiresIn: '30d' });
+interface SessionUser {
+  id: string;
+  googleId: string;
+  username?: string;
+  name: string;
+  email: string;
+  avatarUrl: string;
+  role: 'student' | 'starosta';
+  grade: number;
+  isOwner: boolean;
+  preferredLang: 'ru' | 'uz';
+}
+
+function signToken(payload: JwtPayload): string {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: '30d' });
+}
+
+function isHttpsRequest(req: Request): boolean {
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return IS_VERCEL || req.secure || proto === 'https';
+}
+
+function setSessionCookie(req: Request, res: Response, user: SessionUser) {
+  const token = signToken({
+    userId: user.id,
+    username: user.username || '',
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    grade: user.grade,
+    preferredLang: user.preferredLang,
+  });
+  res.cookie('sinf8_token', token, {
+    httpOnly: true,
+    secure: isHttpsRequest(req),
+    sameSite: 'lax',
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+  });
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, hashHex] = String(stored || '').split(':');
+  if (!salt || !hashHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(hashHex, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
 }
 
 async function fetchJsonReliable(url: string, headers?: Record<string, string>): Promise<{ ok: boolean; data: any }> {
@@ -142,25 +207,66 @@ function formatBook(doc: any) {
   };
 }
 
-async function getCurrentUser(req: Request) {
+async function getCurrentUser(req: Request): Promise<SessionUser | null> {
   const token = req.cookies?.sinf8_token;
   if (!token) return null;
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as JwtPayload;
-    if (!mongoose.Types.ObjectId.isValid(decoded.userId)) return null;
-    const doc = await UserModel.findById(decoded.userId).lean();
-    if (!doc) return null;
-    return {
-      id: String(doc._id),
-      googleId: doc.googleId,
-      name: doc.name,
-      email: doc.email,
-      avatarUrl: doc.avatarUrl || '',
-      role: (doc.role || 'student') as 'student' | 'starosta',
-      grade: Math.min(11, Math.max(1, Number((doc as any).grade || 8))),
-      isOwner: Boolean(doc.isOwner),
-      preferredLang: (doc.preferredLang || 'ru') as 'ru' | 'uz',
-    };
+    if (!decoded?.userId) return null;
+
+    if (isMongoReady() && mongoose.Types.ObjectId.isValid(decoded.userId)) {
+      const doc = await UserModel.findById(decoded.userId).lean();
+      if (doc) {
+        return {
+          id: String(doc._id),
+          googleId: doc.googleId,
+          username: (doc as any).username || '',
+          name: doc.name,
+          email: doc.email,
+          avatarUrl: doc.avatarUrl || '',
+          role: (doc.role || 'student') as 'student' | 'starosta',
+          grade: Math.min(11, Math.max(1, Number((doc as any).grade || 8))),
+          isOwner: Boolean(doc.isOwner),
+          preferredLang: (doc.preferredLang || 'ru') as 'ru' | 'uz',
+        };
+      }
+    }
+
+    if (!isMongoReady()) {
+      const store = getFallbackStore();
+      const found = store.users.find((u) => u.id === decoded.userId);
+      if (found) {
+        return {
+          id: found.id,
+          googleId: found.googleId,
+          username: found.username,
+          name: found.name,
+          email: found.email,
+          avatarUrl: found.avatarUrl || '',
+          role: found.role,
+          grade: found.grade,
+          isOwner: found.isOwner,
+          preferredLang: found.preferredLang,
+        };
+      }
+    }
+
+    // Автономная JWT-сессия (вход без аккаунта или после холодного старта serverless на Vercel)
+    if (decoded.name) {
+      return {
+        id: decoded.userId,
+        googleId: `session:${decoded.userId}`,
+        username: decoded.username || '',
+        name: decoded.name,
+        email: decoded.email || `${decoded.userId}@sinfdosh.local`,
+        avatarUrl: '',
+        role: decoded.role === 'starosta' ? 'starosta' : 'student',
+        grade: Math.min(11, Math.max(1, Number(decoded.grade || 8))),
+        isOwner: true,
+        preferredLang: decoded.preferredLang === 'uz' ? 'uz' : 'ru',
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -240,6 +346,7 @@ function getGoogleCreds() {
 }
 
 async function upsertGoogleUserAndSetCookie(
+  req: Request,
   res: Response,
   profile: { sub: string; name?: string; email: string; picture?: string },
   requestedRole?: string,
@@ -260,48 +367,78 @@ async function upsertGoogleUserAndSetCookie(
       ? parsedGrade
       : null;
 
-  let userDoc = await UserModel.findOne({
-    $or: [{ googleId: profile.sub }, { email: profile.email }],
-  });
-
-  if (!userDoc) {
-    userDoc = await UserModel.create({
-      googleId: profile.sub,
-      name: profile.name || profile.email.split('@')[0],
-      email: profile.email,
-      avatarUrl: profile.picture || '',
-      role: validRole || 'student',
-      grade: validGrade || 8,
-      preferredLang: validLang || 'ru',
-      isOwner: true,
+  let sessionUser: SessionUser;
+  if (isMongoReady()) {
+    let userDoc = await UserModel.findOne({
+      $or: [{ googleId: profile.sub }, { email: profile.email }],
     });
+
+    if (!userDoc) {
+      userDoc = await UserModel.create({
+        googleId: profile.sub,
+        name: profile.name || profile.email.split('@')[0],
+        email: profile.email,
+        avatarUrl: profile.picture || '',
+        role: validRole || 'student',
+        grade: validGrade || 8,
+        preferredLang: validLang || 'ru',
+        isOwner: true,
+      });
+    } else {
+      userDoc.googleId = profile.sub;
+      userDoc.name = profile.name || profile.email.split('@')[0];
+      userDoc.avatarUrl = profile.picture || '';
+      if (validRole) userDoc.role = validRole;
+      if (validLang) userDoc.preferredLang = validLang;
+      if (validGrade) (userDoc as any).grade = validGrade;
+      await userDoc.save();
+    }
+    sessionUser = {
+      id: String(userDoc._id),
+      googleId: userDoc.googleId,
+      username: (userDoc as any).username || '',
+      name: userDoc.name,
+      email: userDoc.email,
+      avatarUrl: userDoc.avatarUrl || '',
+      role: (userDoc.role || 'student') as 'student' | 'starosta',
+      grade: Number((userDoc as any).grade || 8),
+      isOwner: Boolean(userDoc.isOwner),
+      preferredLang: (userDoc.preferredLang || 'ru') as 'ru' | 'uz',
+    };
   } else {
-    userDoc.googleId = profile.sub;
-    userDoc.name = profile.name || profile.email.split('@')[0];
-    userDoc.avatarUrl = profile.picture || '';
-    if (validRole) {
-      userDoc.role = validRole;
+    const store = getFallbackStore();
+    let u = store.users.find((x) => x.googleId === profile.sub || x.email === profile.email);
+    if (!u) {
+      u = {
+        id: `usr-${crypto.randomUUID()}`,
+        googleId: profile.sub,
+        username: '',
+        passwordHash: '',
+        name: profile.name || profile.email.split('@')[0],
+        email: profile.email,
+        avatarUrl: profile.picture || '',
+        role: validRole || 'student',
+        grade: validGrade || 8,
+        preferredLang: validLang || 'ru',
+        isOwner: true,
+      };
+      store.users.push(u);
+    } else {
+      u.name = profile.name || u.name;
+      u.avatarUrl = profile.picture || '';
+      if (validRole) u.role = validRole;
+      if (validLang) u.preferredLang = validLang;
+      if (validGrade) u.grade = validGrade;
     }
-    if (validLang) {
-      userDoc.preferredLang = validLang;
-    }
-    if (validGrade) {
-      (userDoc as any).grade = validGrade;
-    }
-    await userDoc.save();
+    saveFallbackStore();
+    sessionUser = { ...u };
   }
 
   res.clearCookie('sinf8_pending_role');
   res.clearCookie('sinf8_pending_lang');
   res.clearCookie('sinf8_pending_grade');
-  const jwtToken = signToken(String(userDoc._id));
-  res.cookie('sinf8_token', jwtToken, {
-    httpOnly: true,
-    secure: COOKIE_SECURE,
-    sameSite: 'lax',
-    maxAge: 30 * 24 * 60 * 60 * 1000,
-  });
-  return userDoc;
+  setSessionCookie(req, res, sessionUser);
+  return sessionUser;
 }
 
 // ==================== GOOGLE OAUTH 2.0 ====================
@@ -382,6 +519,7 @@ app.post('/api/auth/google/access-token', async (req, res) => {
     const requestedLang = String(req.body?.lang || req.cookies?.sinf8_pending_lang || '');
     const requestedGrade = req.body?.grade ?? req.cookies?.sinf8_pending_grade;
     await upsertGoogleUserAndSetCookie(
+      req,
       res,
       {
         sub: profile.sub,
@@ -428,6 +566,7 @@ app.post('/api/auth/google/gsi', async (req, res) => {
     const requestedLang = String(req.body?.lang || req.cookies?.sinf8_pending_lang || '');
     const requestedGrade = req.body?.grade ?? req.cookies?.sinf8_pending_grade;
     await upsertGoogleUserAndSetCookie(
+      req,
       res,
       {
         sub: payload.sub,
@@ -508,6 +647,261 @@ app.get('/api/auth/google/callback', handleGoogleCallback);
 app.get('/auth/google/callback', handleGoogleCallback);
 app.get('/api/auth/callback/google', handleGoogleCallback);
 
+// ==================== БЫСТРЫЙ ВХОД БЕЗ АККАУНТА + ЛОГИН И ПАРОЛЬ ====================
+app.post('/api/auth/guest', async (req, res) => {
+  try {
+    const preferredLang: 'ru' | 'uz' = req.body?.lang === 'uz' ? 'uz' : 'ru';
+    const role: 'student' | 'starosta' = req.body?.role === 'starosta' ? 'starosta' : 'student';
+    const rawGrade = Number(req.body?.grade);
+    const grade = Number.isInteger(rawGrade) ? Math.min(11, Math.max(1, rawGrade)) : 8;
+    const customName = String(req.body?.name || '').trim().slice(0, 40);
+    const defaultName =
+      role === 'starosta'
+        ? preferredLang === 'uz'
+          ? `Sardor (${grade}-sinf)`
+          : `Староста (${grade} кл.)`
+        : preferredLang === 'uz'
+        ? `O‘quvchi (${grade}-sinf)`
+        : `Ученик (${grade} кл.)`;
+    const displayName = customName || defaultName;
+    const guestUuid = crypto.randomUUID().slice(0, 12);
+
+    let sessionUser: SessionUser;
+    if (isMongoReady()) {
+      const created = await UserModel.create({
+        googleId: `guest:${guestUuid}`,
+        username: '',
+        passwordHash: '',
+        name: displayName,
+        email: `guest-${guestUuid}@sinfdosh.local`,
+        avatarUrl: '',
+        role,
+        grade,
+        preferredLang,
+        isOwner: true,
+      });
+      sessionUser = {
+        id: String(created._id),
+        googleId: created.googleId,
+        username: '',
+        name: created.name,
+        email: created.email,
+        avatarUrl: '',
+        role,
+        grade,
+        isOwner: true,
+        preferredLang,
+      };
+    } else {
+      const store = getFallbackStore();
+      const u = {
+        id: `guest-${guestUuid}`,
+        googleId: `guest:${guestUuid}`,
+        username: '',
+        passwordHash: '',
+        name: displayName,
+        email: `guest-${guestUuid}@sinfdosh.local`,
+        avatarUrl: '',
+        role,
+        grade,
+        isOwner: true,
+        preferredLang,
+      };
+      store.users.push(u);
+      saveFallbackStore();
+      sessionUser = { ...u };
+    }
+
+    setSessionCookie(req, res, sessionUser);
+    res.json({ user: sessionUser });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Ошибка быстрого входа' });
+  }
+});
+
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const preferredLang: 'ru' | 'uz' = req.body?.lang === 'uz' ? 'uz' : 'ru';
+    const role: 'student' | 'starosta' = req.body?.role === 'starosta' ? 'starosta' : 'student';
+    const rawGrade = Number(req.body?.grade);
+    const grade = Number.isInteger(rawGrade) ? Math.min(11, Math.max(1, rawGrade)) : 8;
+
+    const rawLogin = String(req.body?.username || '').trim();
+    const normalizedLogin = rawLogin.toLowerCase();
+    const password = String(req.body?.password || '');
+    const customName = String(req.body?.name || '').trim().slice(0, 50);
+
+    if (normalizedLogin.length < 3 || normalizedLogin.length > 32) {
+      res.status(400).json({
+        error:
+          preferredLang === 'uz'
+            ? 'Login 3 tadan 32 tagacha belgidan iborat bo‘lishi kerak'
+            : 'Логин должен содержать от 3 до 32 символов',
+      });
+      return;
+    }
+    if (password.length < 4) {
+      res.status(400).json({
+        error:
+          preferredLang === 'uz'
+            ? 'Parol kamida 4 ta belgidan iborat bo‘lishi kerak'
+            : 'Пароль должен быть не короче 4 символов',
+      });
+      return;
+    }
+
+    const pwHash = hashPassword(password);
+    const displayName = customName || rawLogin;
+    const syntheticGoogleId = `local:${normalizedLogin}`;
+    const syntheticEmail = `${normalizedLogin}@sinfdosh.local`;
+
+    let sessionUser: SessionUser;
+    if (isMongoReady()) {
+      const exists = await UserModel.findOne({
+        $or: [
+          { username: normalizedLogin },
+          { googleId: syntheticGoogleId },
+          { email: syntheticEmail },
+        ],
+      }).lean();
+      if (exists) {
+        res.status(409).json({
+          error:
+            preferredLang === 'uz'
+              ? 'Bu login band. Boshqa login tanlang yoki «Kirish» tugmasini bosing.'
+              : 'Этот логин уже занят. Придумайте другой или войдите в существующий аккаунт.',
+        });
+        return;
+      }
+      const created = await UserModel.create({
+        googleId: syntheticGoogleId,
+        username: normalizedLogin,
+        passwordHash: pwHash,
+        name: displayName,
+        email: syntheticEmail,
+        avatarUrl: '',
+        role,
+        grade,
+        preferredLang,
+        isOwner: true,
+      });
+      sessionUser = {
+        id: String(created._id),
+        googleId: created.googleId,
+        username: normalizedLogin,
+        name: created.name,
+        email: created.email,
+        avatarUrl: '',
+        role,
+        grade,
+        isOwner: true,
+        preferredLang,
+      };
+    } else {
+      const store = getFallbackStore();
+      const exists = store.users.find((u) => u.username === normalizedLogin);
+      if (exists) {
+        res.status(409).json({
+          error:
+            preferredLang === 'uz'
+              ? 'Bu login band. Boshqa login tanlang yoki «Kirish» tugmasini bosing.'
+              : 'Этот логин уже занят. Придумайте другой или войдите в существующий аккаунт.',
+        });
+        return;
+      }
+      const u = {
+        id: `usr-${crypto.randomUUID()}`,
+        googleId: syntheticGoogleId,
+        username: normalizedLogin,
+        passwordHash: pwHash,
+        name: displayName,
+        email: syntheticEmail,
+        avatarUrl: '',
+        role,
+        grade,
+        isOwner: true,
+        preferredLang,
+      };
+      store.users.push(u);
+      saveFallbackStore();
+      sessionUser = { ...u };
+    }
+
+    setSessionCookie(req, res, sessionUser);
+    res.json({ user: sessionUser });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Ошибка регистрации' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const preferredLang: 'ru' | 'uz' = req.body?.lang === 'uz' ? 'uz' : 'ru';
+    const normalizedLogin = String(req.body?.username || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    if (!normalizedLogin || !password) {
+      res.status(400).json({
+        error:
+          preferredLang === 'uz'
+            ? 'Login va parolni kiriting'
+            : 'Введите логин и пароль',
+      });
+      return;
+    }
+
+    let sessionUser: SessionUser | null = null;
+    if (isMongoReady()) {
+      const doc = await UserModel.findOne({
+        $or: [{ username: normalizedLogin }, { googleId: `local:${normalizedLogin}` }],
+      });
+      if (doc && verifyPassword(password, (doc as any).passwordHash || '')) {
+        if (req.body?.lang === 'uz' || req.body?.lang === 'ru') {
+          doc.preferredLang = req.body.lang;
+          await doc.save();
+        }
+        sessionUser = {
+          id: String(doc._id),
+          googleId: doc.googleId,
+          username: (doc as any).username || normalizedLogin,
+          name: doc.name,
+          email: doc.email,
+          avatarUrl: doc.avatarUrl || '',
+          role: (doc.role || 'student') as 'student' | 'starosta',
+          grade: Math.min(11, Math.max(1, Number((doc as any).grade || 8))),
+          isOwner: Boolean(doc.isOwner),
+          preferredLang: (doc.preferredLang || preferredLang) as 'ru' | 'uz',
+        };
+      }
+    } else {
+      const store = getFallbackStore();
+      const u = store.users.find((x) => x.username === normalizedLogin);
+      if (u && verifyPassword(password, u.passwordHash)) {
+        if (req.body?.lang === 'uz' || req.body?.lang === 'ru') {
+          u.preferredLang = req.body.lang;
+          saveFallbackStore();
+        }
+        sessionUser = { ...u };
+      }
+    }
+
+    if (!sessionUser) {
+      res.status(401).json({
+        error:
+          preferredLang === 'uz'
+            ? 'Login yoki parol noto‘g‘ri'
+            : 'Неверный логин или пароль',
+      });
+      return;
+    }
+
+    setSessionCookie(req, res, sessionUser);
+    res.json({ user: sessionUser });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Ошибка входа' });
+  }
+});
+
 app.get('/api/auth/me', async (req, res) => {
   const user = await getCurrentUser(req);
   const { clientId } = getGoogleCreds();
@@ -520,25 +914,58 @@ app.get('/api/auth/me', async (req, res) => {
 });
 
 app.post('/api/auth/role', requireAuth, async (req, res) => {
-  const user = (req as any).user;
-  const nextRole = req.body?.role === 'starosta' ? 'starosta' : 'student';
-  await UserModel.findByIdAndUpdate(user.id, { role: nextRole });
-  res.json({ user: { ...user, role: nextRole } });
+  const user = (req as any).user as SessionUser;
+  const nextRole: 'student' | 'starosta' = req.body?.role === 'starosta' ? 'starosta' : 'student';
+  if (isMongoReady() && mongoose.Types.ObjectId.isValid(user.id)) {
+    await UserModel.findByIdAndUpdate(user.id, { role: nextRole });
+  } else if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const u = store.users.find((x) => x.id === user.id);
+    if (u) {
+      u.role = nextRole;
+      saveFallbackStore();
+    }
+  }
+  const updated = { ...user, role: nextRole };
+  setSessionCookie(req, res, updated);
+  res.json({ user: updated });
 });
 
 app.post('/api/auth/lang', requireAuth, async (req, res) => {
-  const user = (req as any).user;
-  const preferredLang = req.body?.preferredLang === 'uz' ? 'uz' : 'ru';
-  await UserModel.findByIdAndUpdate(user.id, { preferredLang });
-  res.json({ user: { ...user, preferredLang } });
+  const user = (req as any).user as SessionUser;
+  const preferredLang: 'ru' | 'uz' = req.body?.preferredLang === 'uz' ? 'uz' : 'ru';
+  if (isMongoReady() && mongoose.Types.ObjectId.isValid(user.id)) {
+    await UserModel.findByIdAndUpdate(user.id, { preferredLang });
+  } else if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const u = store.users.find((x) => x.id === user.id);
+    if (u) {
+      u.preferredLang = preferredLang;
+      saveFallbackStore();
+    }
+  }
+  const updated = { ...user, preferredLang };
+  setSessionCookie(req, res, updated);
+  res.json({ user: updated });
 });
 
 app.post('/api/auth/grade', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const parsed = Number(req.body?.grade);
   const grade = Number.isInteger(parsed) ? Math.min(11, Math.max(1, parsed)) : user.grade || 8;
-  await UserModel.findByIdAndUpdate(user.id, { grade });
-  res.json({ user: { ...user, grade } });
+  if (isMongoReady() && mongoose.Types.ObjectId.isValid(user.id)) {
+    await UserModel.findByIdAndUpdate(user.id, { grade });
+  } else if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const u = store.users.find((x) => x.id === user.id);
+    if (u) {
+      u.grade = grade;
+      saveFallbackStore();
+    }
+  }
+  const updated = { ...user, grade };
+  setSessionCookie(req, res, updated);
+  res.json({ user: updated });
 });
 
 app.post('/api/auth/logout', (_req, res) => {
@@ -549,10 +976,16 @@ app.post('/api/auth/logout', (_req, res) => {
 // ==================== СВЕРХБЫСТРЫЙ КАТАЛОГ PDF-УЧЕБНИКОВ 2026 (ОТКРЫТИЕ ЗА 1–3 СЕК) ====================
 app.get('/api/books', async (req, res) => {
   const qGrade = Number(req.query.grade);
-  const filter =
-    Number.isInteger(qGrade) && qGrade >= 1 && qGrade <= 11 ? { grade: qGrade } : {};
-  const docs = await BookModel.find(filter).sort({ grade: 1, language: 1, title: 1 }).lean();
-  res.json({ books: docs.map(formatBook) });
+  const validGrade = Number.isInteger(qGrade) && qGrade >= 1 && qGrade <= 11 ? qGrade : null;
+  if (isMongoReady()) {
+    const filter = validGrade ? { grade: validGrade } : {};
+    const docs = await BookModel.find(filter).sort({ grade: 1, language: 1, title: 1 }).lean();
+    res.json({ books: docs.map(formatBook) });
+    return;
+  }
+  const allDocs = getSeedBooksAsDocs();
+  const filtered = validGrade ? allDocs.filter((b) => b.grade === validGrade) : allDocs;
+  res.json({ books: filtered.map(formatBook) });
 });
 
 function normalizeDirectPdfUrl(rawUrl: string): string {
@@ -568,6 +1001,29 @@ function normalizeDirectPdfUrl(rawUrl: string): string {
 
 app.put('/api/books/:id', requireAuth, async (req, res) => {
   const { id } = req.params;
+  if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const base = getSeedBooksAsDocs().find((b) => b.bookId === id);
+    if (!base) {
+      res.status(404).json({ error: 'Учебник не найден' });
+      return;
+    }
+    const pageOffset =
+      typeof req.body.pageOffset === 'number' ? Math.trunc(req.body.pageOffset) : base.pageOffset;
+    const pdfUrl =
+      typeof req.body.pdfUrl === 'string' ? normalizeDirectPdfUrl(req.body.pdfUrl) : base.pdfUrl;
+    const resetLocal = Boolean(req.body.resetLocal);
+    store.bookOverrides[id] = {
+      ...store.bookOverrides[id],
+      pageOffset,
+      pdfUrl,
+      ...(resetLocal ? { localFile: null } : {}),
+    };
+    saveFallbackStore();
+    const updatedDoc = getSeedBooksAsDocs().find((b) => b.bookId === id);
+    res.json({ book: formatBook(updatedDoc) });
+    return;
+  }
   const existing = await BookModel.findOne({ bookId: id });
   if (!existing) {
     res.status(404).json({ error: 'Учебник не найден' });
@@ -652,10 +1108,26 @@ const PAGES_CACHE_DIR = path.join(path.dirname(CACHE_PDF_DIR), 'pages');
 fs.mkdirSync(PAGES_CACHE_DIR, { recursive: true });
 const pageInflight = new Map<string, Promise<Buffer | null>>();
 
+async function findBookDoc(bookId: string): Promise<any | null> {
+  if (isMongoReady()) {
+    const doc = await BookModel.findOne({ bookId }).lean();
+    if (doc) return doc;
+  }
+  return getSeedBooksAsDocs().find((b) => b.bookId === bookId) || null;
+}
+
 async function loadPageImage(grade: number, slug: string, n: number): Promise<Buffer | null> {
   const dir = path.join(PAGES_CACHE_DIR, `${grade}-${slug}`);
   const file = path.join(dir, `${n}.webp`);
-  if (fs.existsSync(file)) return fs.readFileSync(file);
+  if (fs.existsSync(file)) {
+    try {
+      const stat = fs.statSync(file);
+      if (stat.size > 120) return fs.readFileSync(file);
+      fs.unlinkSync(file);
+    } catch {
+      // ignore
+    }
+  }
 
   const key = `${grade}:${slug}:${n}`;
   const running = pageInflight.get(key);
@@ -671,8 +1143,15 @@ async function loadPageImage(grade: number, slug: string, n: number): Promise<Bu
         if (r.status === 404) return null;
         if (!r.ok) continue;
         const buf = Buffer.from(await r.arrayBuffer());
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(file, buf);
+        if (buf.length < 120) continue;
+        try {
+          fs.mkdirSync(dir, { recursive: true });
+          const tmpFile = `${file}.${process.pid}.${Date.now()}.tmp`;
+          fs.writeFileSync(tmpFile, buf);
+          fs.renameSync(tmpFile, file);
+        } catch {
+          // ignore cache write issues on serverless
+        }
         return buf;
       } catch {
         // повторяем попытку
@@ -687,7 +1166,7 @@ async function loadPageImage(grade: number, slug: string, n: number): Promise<Bu
 
 app.get('/api/books/:id/page/:n', async (req, res) => {
   const n = Math.trunc(Number(req.params.n));
-  const book = await BookModel.findOne({ bookId: req.params.id }).lean();
+  const book = await findBookDoc(req.params.id);
   const pageRef = book ? getPageRef(book.pdfUrl) : null;
   if (!book || !pageRef || !Number.isFinite(n) || n < 1 || n > 1000) {
     res.status(404).end();
@@ -703,13 +1182,15 @@ app.get('/api/books/:id/page/:n', async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   res.send(buf);
 
-  // Заранее подгружаем соседние страницы разворота, чтобы листание вперёд и назад было мгновенным
-  for (const next of [n - 1, n + 1, n + 2, n + 3, n + 4, n + 5]) {
-    if (next >= 1) loadPageImage(pageRef.grade, pageRef.slug, next).catch(() => {});
+  // На локальном сервере заранее подгружаем соседние страницы; на Vercel фоновые записи после ответа пропускаем
+  if (!IS_VERCEL) {
+    for (const next of [n - 1, n + 1, n + 2, n + 3, n + 4, n + 5]) {
+      if (next >= 1) loadPageImage(pageRef.grade, pageRef.slug, next).catch(() => {});
+    }
   }
 });
 
-// Сверхбыстрый Keep-Alive прокси с поддержкой HTTP 206 Byte-Range (отклик ~250 мс без создания лишних процессов!)
+// Сверхбыстрый Keep-Alive прокси с поддержкой HTTP 206 Byte-Range (на Vercel редирект на прямой CDN с CORS *, чтобы обойти лимит 4.5 МБ!)
 app.all('/api/books/:id/pdf', async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.status(405).end();
@@ -717,7 +1198,7 @@ app.all('/api/books/:id/pdf', async (req, res) => {
   }
 
   const { id } = req.params;
-  const book = await BookModel.findOne({ bookId: id }).lean();
+  const book = await findBookDoc(id);
   if (!book) {
     res.status(404).json({ error: 'Книга не найдена' });
     return;
@@ -733,13 +1214,17 @@ app.all('/api/books/:id/pdf', async (req, res) => {
   }
 
   const cachedPath = path.join(CACHE_PDF_DIR, `${id}.pdf`);
-  if (fs.existsSync(cachedPath)) {
+  if (!IS_VERCEL && fs.existsSync(cachedPath)) {
     res.setHeader('X-PDF-Source', 'offline-cache');
     res.sendFile(cachedPath);
     return;
   }
 
   const directUrl = normalizeDirectPdfUrl(book.pdfUrl);
+  if (IS_VERCEL) {
+    res.redirect(302, directUrl);
+    return;
+  }
   try {
     const upstreamHeaders: Record<string, string> = {
       'User-Agent': 'Mozilla/5.0 Chrome/131.0',
@@ -800,28 +1285,51 @@ app.get('/api/schedule', async (req, res) => {
 
   const tashkentInfo = getTashkentSmartInfo(preferredLang);
 
-  const [rawLessons, gradeBooks, completionAgg] = await Promise.all([
-    LessonModel.find({ grade: activeGrade }).sort({ dayOfWeek: 1, lessonNumber: 1 }).lean(),
-    BookModel.find({ grade: activeGrade }).lean(),
-    CompletionModel.aggregate([
-      { $match: { weekKey: tashkentInfo.weekKey } },
-      { $group: { _id: '$lessonId', cnt: { $sum: 1 } } },
-    ]),
-  ]);
+  let rawLessons: any[] = [];
+  let gradeBooks: any[] = [];
+  const countMap = new Map<string, number>();
+  const userCompletedSet = new Set<string>();
+
+  if (isMongoReady()) {
+    const [mLessons, mBooks, completionAgg] = await Promise.all([
+      LessonModel.find({ grade: activeGrade }).sort({ dayOfWeek: 1, lessonNumber: 1 }).lean(),
+      BookModel.find({ grade: activeGrade }).lean(),
+      CompletionModel.aggregate([
+        { $match: { weekKey: tashkentInfo.weekKey } },
+        { $group: { _id: '$lessonId', cnt: { $sum: 1 } } },
+      ]),
+    ]);
+    rawLessons = mLessons;
+    gradeBooks = mBooks;
+    for (const c of completionAgg) {
+      countMap.set(String(c._id), c.cnt as number);
+    }
+    if (user && mongoose.Types.ObjectId.isValid(user.id)) {
+      const userDocs = await CompletionModel.find({
+        userId: new mongoose.Types.ObjectId(user.id),
+        weekKey: tashkentInfo.weekKey,
+      })
+        .select('lessonId')
+        .lean();
+      userDocs.forEach((d) => userCompletedSet.add(String(d.lessonId)));
+    }
+  } else {
+    const store = getFallbackStore();
+    rawLessons = store.lessons
+      .filter((l) => l.grade === activeGrade)
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.lessonNumber - b.lessonNumber);
+    gradeBooks = getSeedBooksAsDocs().filter((b) => b.grade === activeGrade);
+    for (const l of rawLessons) {
+      const key = `${tashkentInfo.weekKey}:${l._id}`;
+      const arr = store.completions[key] || [];
+      countMap.set(l._id, arr.length);
+      if (user && arr.includes(user.id)) {
+        userCompletedSet.add(l._id);
+      }
+    }
+  }
 
   const bookById = new Map(gradeBooks.map((b) => [b.bookId, b]));
-  const countMap = new Map(completionAgg.map((c) => [String(c._id), c.cnt as number]));
-
-  const userCompletedSet = new Set<string>();
-  if (user && mongoose.Types.ObjectId.isValid(user.id)) {
-    const userDocs = await CompletionModel.find({
-      userId: new mongoose.Types.ObjectId(user.id),
-      weekKey: tashkentInfo.weekKey,
-    })
-      .select('lessonId')
-      .lean();
-    userDocs.forEach((d) => userCompletedSet.add(String(d.lessonId)));
-  }
 
   const lessons = rawLessons.map((l) => {
     const lessonIdStr = String(l._id);
@@ -906,14 +1414,43 @@ app.get('/api/schedule', async (req, res) => {
 
 // И Ученик, и Староста могут отмечать «Сделано» для своего личного прогресса!
 app.post('/api/lessons/:id/toggle-complete', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const lessonId = req.params.id;
+  const { weekKey } = getTashkentSmartInfo(user.preferredLang);
+
+  if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const lesson = store.lessons.find((l) => l._id === lessonId);
+    if (!lesson) {
+      res.status(404).json({ error: 'Урок не найден' });
+      return;
+    }
+    const key = `${weekKey}:${lessonId}`;
+    const list = store.completions[key] || [];
+    const idx = list.indexOf(user.id);
+    let completed = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      completed = false;
+    } else {
+      list.push(user.id);
+      completed = true;
+    }
+    store.completions[key] = list;
+    saveFallbackStore();
+    res.json({
+      lessonId,
+      completed,
+      completedCount: lesson.baseCompletedCount + list.length,
+    });
+    return;
+  }
+
   if (!mongoose.Types.ObjectId.isValid(lessonId)) {
     res.status(400).json({ error: 'Некорректный ID урока' });
     return;
   }
 
-  const { weekKey } = getTashkentSmartInfo(user.preferredLang);
   const lesson = await LessonModel.findById(lessonId).lean();
   if (!lesson) {
     res.status(404).json({ error: 'Урок не найден' });
@@ -962,6 +1499,61 @@ app.post('/api/lessons', requireAuth, async (req, res) => {
   const parsedGrade = Number(req.body.grade || user.grade || 8);
   const lessonGrade = Number.isInteger(parsedGrade) ? Math.min(11, Math.max(1, parsedGrade)) : 8;
   const dayOfWeek = Math.min(6, Math.max(1, Number(req.body.dayOfWeek || 1)));
+
+  if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const allBooks = getSeedBooksAsDocs();
+    const existingDay = store.lessons
+      .filter((l) => l.grade === lessonGrade && l.dayOfWeek === dayOfWeek)
+      .sort((a, b) => b.lessonNumber - a.lessonNumber);
+    const nextNumber =
+      Number(req.body.lessonNumber) || (existingDay.length > 0 ? existingDay[0].lessonNumber + 1 : 1);
+    const bookId = String(req.body.bookId || '');
+    const chosenBook = bookId ? allBooks.find((b) => b.bookId === bookId) : null;
+    const subjectKey = chosenBook?.subjectKey || String(req.body.subjectKey || 'algebra');
+    const ruBook = allBooks.find((b) => b.grade === lessonGrade && b.subjectKey === subjectKey && b.language === 'ru');
+    const uzBook = allBooks.find((b) => b.grade === lessonGrade && b.subjectKey === subjectKey && b.language === 'uz');
+    const customSubjectName = String(req.body.subjectName || '').trim();
+    const newId = `lesson-${crypto.randomUUID().slice(0, 12)}`;
+    store.lessons.push({
+      _id: newId,
+      grade: lessonGrade,
+      dayOfWeek,
+      lessonNumber: nextNumber,
+      startTime: String(req.body.startTime || '13:10').trim(),
+      endTime: String(req.body.endTime || '13:55').trim(),
+      subjectKey,
+      subjectNameRu:
+        user.preferredLang === 'ru' && customSubjectName
+          ? customSubjectName
+          : ruBook?.subjectName || customSubjectName || 'Урок',
+      subjectNameUz:
+        user.preferredLang === 'uz' && customSubjectName
+          ? customSubjectName
+          : uzBook?.subjectName || customSubjectName || 'Dars',
+      room: String(req.body.room || '').trim(),
+      roomRu: '',
+      roomUz: '',
+      bookId: chosenBook?.bookId || ruBook?.bookId || null,
+      homeworkTextRu: '',
+      homeworkTextUz: '',
+      customHomeworkText: String(req.body.homeworkText || '').trim(),
+      homeworkPage:
+        req.body.homeworkPage === null || req.body.homeworkPage === ''
+          ? null
+          : Number.isFinite(Number(req.body.homeworkPage))
+          ? Number(req.body.homeworkPage)
+          : null,
+      isReplaced: Boolean(req.body.isReplaced),
+      replacementNote: String(req.body.replacementNote || '').trim(),
+      baseCompletedCount: 0,
+      updatedBy: user.name,
+    });
+    saveFallbackStore();
+    res.json({ ok: true, id: newId });
+    return;
+  }
+
   const existingDayLessons = await LessonModel.find({ grade: lessonGrade, dayOfWeek })
     .sort({ lessonNumber: -1 })
     .lean();
@@ -1029,6 +1621,52 @@ app.put('/api/lessons/:id', requireAuth, async (req, res) => {
   }
 
   const lessonId = req.params.id;
+  if (!isMongoReady()) {
+    const store = getFallbackStore();
+    const existing = store.lessons.find((l) => l._id === lessonId);
+    if (!existing) {
+      res.status(404).json({ error: 'Урок не найден' });
+      return;
+    }
+    if (req.body.lessonNumber && Number.isFinite(Number(req.body.lessonNumber))) {
+      existing.lessonNumber = Math.max(1, Number(req.body.lessonNumber));
+    }
+    if (typeof req.body.startTime === 'string' && req.body.startTime.trim()) {
+      existing.startTime = req.body.startTime.trim();
+    }
+    if (typeof req.body.endTime === 'string' && req.body.endTime.trim()) {
+      existing.endTime = req.body.endTime.trim();
+    }
+    const allBooks = getSeedBooksAsDocs();
+    const subjectKey = req.body.subjectKey || existing.subjectKey;
+    const ruBook = allBooks.find((b) => b.grade === existing.grade && b.subjectKey === subjectKey && b.language === 'ru');
+    const uzBook = allBooks.find((b) => b.grade === existing.grade && b.subjectKey === subjectKey && b.language === 'uz');
+    if (typeof req.body.subjectName === 'string' && req.body.subjectName.trim()) {
+      if (user.preferredLang === 'uz') existing.subjectNameUz = req.body.subjectName.trim();
+      else existing.subjectNameRu = req.body.subjectName.trim();
+    }
+    existing.subjectKey = subjectKey;
+    if (typeof req.body.room === 'string') existing.room = req.body.room.trim();
+    const preferredBook = user.preferredLang === 'uz' ? uzBook : ruBook;
+    existing.bookId = req.body.bookId || preferredBook?.bookId || existing.bookId;
+    if (typeof req.body.homeworkText === 'string') {
+      existing.customHomeworkText = req.body.homeworkText.trim();
+    }
+    existing.homeworkPage =
+      req.body.homeworkPage === null || req.body.homeworkPage === ''
+        ? null
+        : Number.isFinite(Number(req.body.homeworkPage))
+        ? Number(req.body.homeworkPage)
+        : existing.homeworkPage;
+    existing.isReplaced = Boolean(req.body.isReplaced);
+    existing.replacementNote =
+      typeof req.body.replacementNote === 'string' ? req.body.replacementNote.trim() : '';
+    existing.updatedBy = user.name;
+    saveFallbackStore();
+    res.json({ ok: true });
+    return;
+  }
+
   if (!mongoose.Types.ObjectId.isValid(lessonId)) {
     res.status(400).json({ error: 'Некорректный ID урока' });
     return;
@@ -1105,6 +1743,13 @@ app.delete('/api/lessons/:id', requireAuth, async (req, res) => {
   }
 
   const lessonId = req.params.id;
+  if (!isMongoReady()) {
+    const store = getFallbackStore();
+    store.lessons = store.lessons.filter((l) => l._id !== lessonId);
+    saveFallbackStore();
+    res.json({ ok: true });
+    return;
+  }
   if (mongoose.Types.ObjectId.isValid(lessonId)) {
     await LessonModel.findByIdAndDelete(lessonId);
     await CompletionModel.deleteMany({ lessonId: new mongoose.Types.ObjectId(lessonId) });
@@ -1212,12 +1857,16 @@ app.post('/api/ai/mascot', async (req, res) => {
     const dayNamesRu = ['', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
     const dayNamesUz = ['', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
 
-    const todayLessons = await LessonModel.find({
-      grade: activeGrade,
-      dayOfWeek: tashkent.smartDay,
-    })
-      .sort({ lessonNumber: 1 })
-      .lean();
+    const todayLessons = isMongoReady()
+      ? await LessonModel.find({
+          grade: activeGrade,
+          dayOfWeek: tashkent.smartDay,
+        })
+          .sort({ lessonNumber: 1 })
+          .lean()
+      : getFallbackStore()
+          .lessons.filter((l) => l.grade === activeGrade && l.dayOfWeek === tashkent.smartDay)
+          .sort((a, b) => a.lessonNumber - b.lessonNumber);
 
     const todaySubjects = todayLessons.map((l) =>
       activeLang === 'uz' ? l.subjectNameUz : l.subjectNameRu
@@ -1257,7 +1906,15 @@ app.post('/api/ai/mascot', async (req, res) => {
 });
 
 app.get('/api/ai/sessions', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
+  if (!isMongoReady() || !mongoose.Types.ObjectId.isValid(user.id)) {
+    const store = getFallbackStore();
+    const list = store.sessions
+      .filter((s) => s.userId === user.id)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    res.json({ sessions: list });
+    return;
+  }
   const docs = await ChatSessionModel.find({ userId: user.id }).sort({ updatedAt: -1 }).lean();
   res.json({
     sessions: docs.map((s) => ({
@@ -1270,8 +1927,23 @@ app.get('/api/ai/sessions', requireAuth, async (req, res) => {
 });
 
 app.post('/api/ai/sessions', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const title = String(req.body?.title || 'Новый диалог').slice(0, 80);
+  if (!isMongoReady() || !mongoose.Types.ObjectId.isValid(user.id)) {
+    const store = getFallbackStore();
+    const now = new Date().toISOString();
+    const session = {
+      id: `sess-${crypto.randomUUID().slice(0, 12)}`,
+      userId: user.id,
+      title,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.sessions.push(session);
+    saveFallbackStore();
+    res.json({ session });
+    return;
+  }
   const created = await ChatSessionModel.create({
     userId: user.id,
     title,
@@ -1287,8 +1959,19 @@ app.post('/api/ai/sessions', requireAuth, async (req, res) => {
 });
 
 app.delete('/api/ai/sessions/:id', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const sessionId = req.params.id;
+  if (!isMongoReady() || !mongoose.Types.ObjectId.isValid(user.id)) {
+    const store = getFallbackStore();
+    const owned = store.sessions.find((s) => s.id === sessionId && s.userId === user.id);
+    if (owned) {
+      store.sessions = store.sessions.filter((s) => s.id !== sessionId);
+      store.messages = store.messages.filter((m) => m.sessionId !== sessionId);
+      saveFallbackStore();
+    }
+    res.json({ ok: true });
+    return;
+  }
   if (mongoose.Types.ObjectId.isValid(sessionId)) {
     const owned = await ChatSessionModel.findOneAndDelete({ _id: sessionId, userId: user.id });
     if (owned) {
@@ -1300,8 +1983,18 @@ app.delete('/api/ai/sessions/:id', requireAuth, async (req, res) => {
 
 // Очистка всех сообщений внутри текущего диалога
 app.delete('/api/ai/sessions/:id/messages', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const sessionId = req.params.id;
+  if (!isMongoReady() || !mongoose.Types.ObjectId.isValid(user.id)) {
+    const store = getFallbackStore();
+    const owned = store.sessions.find((s) => s.id === sessionId && s.userId === user.id);
+    if (owned) {
+      store.messages = store.messages.filter((m) => m.sessionId !== sessionId);
+      saveFallbackStore();
+    }
+    res.json({ ok: true });
+    return;
+  }
   if (mongoose.Types.ObjectId.isValid(sessionId)) {
     const owned = await ChatSessionModel.findOne({ _id: sessionId, userId: user.id }).lean();
     if (owned) {
@@ -1311,10 +2004,25 @@ app.delete('/api/ai/sessions/:id/messages', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Удаление любого отдельного сообщения (как своего, так и ответа ИИ) из MongoDB
+// Удаление любого отдельного сообщения (как своего, так и ответа ИИ)
 app.delete('/api/ai/messages/:id', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const messageId = req.params.id;
+  if (!isMongoReady() || !mongoose.Types.ObjectId.isValid(user.id)) {
+    const store = getFallbackStore();
+    const msg = store.messages.find((m) => m.id === messageId);
+    if (msg) {
+      const owned = store.sessions.find((s) => s.id === msg.sessionId && s.userId === user.id);
+      if (!owned) {
+        res.status(403).json({ error: 'Нет доступа к удалению этого сообщения' });
+        return;
+      }
+      store.messages = store.messages.filter((m) => m.id !== messageId);
+      saveFallbackStore();
+    }
+    res.json({ ok: true });
+    return;
+  }
   if (!mongoose.Types.ObjectId.isValid(messageId)) {
     res.json({ ok: true });
     return;
@@ -1341,8 +2049,19 @@ app.delete('/api/ai/messages/:id', requireAuth, async (req, res) => {
 });
 
 app.get('/api/ai/sessions/:id/messages', requireAuth, async (req, res) => {
-  const user = (req as any).user;
+  const user = (req as any).user as SessionUser;
   const sessionId = req.params.id;
+  if (!isMongoReady() || !mongoose.Types.ObjectId.isValid(user.id)) {
+    const store = getFallbackStore();
+    const session = store.sessions.find((s) => s.id === sessionId && s.userId === user.id);
+    if (!session) {
+      res.status(404).json({ error: 'Диалог не найден' });
+      return;
+    }
+    const msgs = store.messages.filter((m) => m.sessionId === sessionId);
+    res.json({ messages: msgs });
+    return;
+  }
   if (!mongoose.Types.ObjectId.isValid(sessionId)) {
     res.status(404).json({ error: 'Диалог не найден' });
     return;
@@ -1382,12 +2101,16 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
     const userLang: 'ru' | 'uz' = user?.preferredLang === 'uz' ? 'uz' : 'ru';
     const activeGrade = Math.min(11, Math.max(1, Number(req.body?.grade || user?.grade || 8)));
     const tashkent = getTashkentSmartInfo(userLang);
-    const smartLessons = await LessonModel.find({
-      grade: activeGrade,
-      dayOfWeek: tashkent.smartDay,
-    })
-      .sort({ lessonNumber: 1 })
-      .lean();
+    const smartLessons = isMongoReady()
+      ? await LessonModel.find({
+          grade: activeGrade,
+          dayOfWeek: tashkent.smartDay,
+        })
+          .sort({ lessonNumber: 1 })
+          .lean()
+      : getFallbackStore()
+          .lessons.filter((l) => l.grade === activeGrade && l.dayOfWeek === tashkent.smartDay)
+          .sort((a, b) => a.lessonNumber - b.lessonNumber);
 
     const dayNamesRu = ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
     const dayNamesUz = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
@@ -1412,50 +2135,110 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
         ? `Jadval bo‘yicha kun (${dayNamesUz[tashkent.smartDay] || ''}, ${tashkent.currentTimeFormatted}):\n${scheduleContext}`
         : `День по умному расписанию (${dayNamesRu[tashkent.smartDay] || ''}, ${tashkent.currentTimeFormatted}):\n${scheduleContext}`;
 
-    let sessionDoc =
-      sessionId && mongoose.Types.ObjectId.isValid(sessionId)
-        ? await ChatSessionModel.findOne({ _id: sessionId, userId: user.id })
-        : null;
-
     const defaultPhotoTitle = userLang === 'uz' ? 'Daftar rasmi' : 'Фото тетради';
-    if (!sessionDoc) {
-      sessionDoc = await ChatSessionModel.create({
-        userId: user.id,
-        title: (cleanText || defaultPhotoTitle).slice(0, 60),
-      });
-    } else if (
-      (sessionDoc.title === 'Новый диалог' || sessionDoc.title === 'Yangi suhbat') &&
-      cleanText
-    ) {
-      sessionDoc.title = cleanText.slice(0, 60);
-      await sessionDoc.save();
-    }
-
-    const prevDocs = await ChatMessageModel.find({ sessionId: sessionDoc._id })
-      .sort({ createdAt: 1 })
-      .lean();
-
-    const history = prevDocs.map((d) => ({
-      role: d.role as 'user' | 'assistant',
-      content: d.content as string,
-      imageData: (d.imageData || null) as string | null,
-    }));
-
-    const userMsgDoc = await ChatMessageModel.create({
-      sessionId: sessionDoc._id,
-      role: 'user',
-      content: cleanText || (userLang === 'uz' ? '📷 Daftar rasmi' : '📷 Фото тетради'),
-      imageData: imageBase64 || null,
-    });
-
-    const formattedUserMsg = {
-      id: String(userMsgDoc._id),
-      sessionId: String(sessionDoc._id),
-      role: 'user' as const,
-      content: userMsgDoc.content,
-      imageData: userMsgDoc.imageData || null,
-      createdAt: userMsgDoc.createdAt,
+    let sessionMeta: { id: string; title: string; createdAt: any; updatedAt: any };
+    let history: Array<{ role: 'user' | 'assistant'; content: string; imageData: string | null }> = [];
+    let formattedUserMsg: {
+      id: string;
+      sessionId: string;
+      role: 'user';
+      content: string;
+      imageData: string | null;
+      createdAt: any;
     };
+    let sessionDoc: any = null;
+
+    if (isMongoReady() && mongoose.Types.ObjectId.isValid(user.id)) {
+      sessionDoc =
+        sessionId && mongoose.Types.ObjectId.isValid(sessionId)
+          ? await ChatSessionModel.findOne({ _id: sessionId, userId: user.id })
+          : null;
+
+      if (!sessionDoc) {
+        sessionDoc = await ChatSessionModel.create({
+          userId: user.id,
+          title: (cleanText || defaultPhotoTitle).slice(0, 60),
+        });
+      } else if (
+        (sessionDoc.title === 'Новый диалог' || sessionDoc.title === 'Yangi suhbat') &&
+        cleanText
+      ) {
+        sessionDoc.title = cleanText.slice(0, 60);
+        await sessionDoc.save();
+      }
+
+      const prevDocs = await ChatMessageModel.find({ sessionId: sessionDoc._id })
+        .sort({ createdAt: 1 })
+        .lean();
+
+      history = prevDocs.map((d) => ({
+        role: d.role as 'user' | 'assistant',
+        content: d.content as string,
+        imageData: (d.imageData || null) as string | null,
+      }));
+
+      const userMsgDoc = await ChatMessageModel.create({
+        sessionId: sessionDoc._id,
+        role: 'user',
+        content: cleanText || (userLang === 'uz' ? '📷 Daftar rasmi' : '📷 Фото тетради'),
+        imageData: imageBase64 || null,
+      });
+
+      sessionMeta = {
+        id: String(sessionDoc._id),
+        title: sessionDoc.title,
+        createdAt: sessionDoc.createdAt,
+        updatedAt: sessionDoc.updatedAt,
+      };
+
+      formattedUserMsg = {
+        id: String(userMsgDoc._id),
+        sessionId: String(sessionDoc._id),
+        role: 'user' as const,
+        content: userMsgDoc.content,
+        imageData: userMsgDoc.imageData || null,
+        createdAt: userMsgDoc.createdAt,
+      };
+    } else {
+      const store = getFallbackStore();
+      let fbSession = sessionId
+        ? store.sessions.find((s) => s.id === sessionId && s.userId === user.id)
+        : undefined;
+      const nowIso = new Date().toISOString();
+      if (!fbSession) {
+        fbSession = {
+          id: `sess-${crypto.randomUUID().slice(0, 12)}`,
+          userId: user.id,
+          title: (cleanText || defaultPhotoTitle).slice(0, 60),
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        store.sessions.push(fbSession);
+      } else if (
+        (fbSession.title === 'Новый диалог' || fbSession.title === 'Yangi suhbat') &&
+        cleanText
+      ) {
+        fbSession.title = cleanText.slice(0, 60);
+      }
+      history = store.messages
+        .filter((m) => m.sessionId === fbSession!.id)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          imageData: m.imageData,
+        }));
+      formattedUserMsg = {
+        id: `msg-${crypto.randomUUID().slice(0, 12)}`,
+        sessionId: fbSession.id,
+        role: 'user' as const,
+        content: cleanText || (userLang === 'uz' ? '📷 Daftar rasmi' : '📷 Фото тетради'),
+        imageData: imageBase64 || null,
+        createdAt: nowIso,
+      };
+      store.messages.push({ ...formattedUserMsg, quiz: null });
+      saveFallbackStore();
+      sessionMeta = { ...fbSession };
+    }
 
     if (wantStream) {
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
@@ -1465,12 +2248,7 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
       res.write(
         JSON.stringify({
           type: 'meta',
-          session: {
-            id: String(sessionDoc._id),
-            title: sessionDoc.title,
-            createdAt: sessionDoc.createdAt,
-            updatedAt: sessionDoc.updatedAt,
-          },
+          session: sessionMeta,
           userMessage: formattedUserMsg,
         }) + '\n'
       );
@@ -1496,32 +2274,50 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
         : undefined
     );
 
-    const aiMsgDoc = await ChatMessageModel.create({
-      sessionId: sessionDoc._id,
-      role: 'assistant',
-      content: aiResult.content,
-      quiz: aiResult.quiz || null,
-    });
-
-    sessionDoc.updatedAt = new Date();
-    await sessionDoc.save();
-
-    const payload = {
-      session: {
-        id: String(sessionDoc._id),
-        title: sessionDoc.title,
-        createdAt: sessionDoc.createdAt,
-        updatedAt: sessionDoc.updatedAt,
-      },
-      userMessage: formattedUserMsg,
-      assistantMessage: {
+    let assistantMsgOut: any;
+    if (sessionDoc) {
+      const aiMsgDoc = await ChatMessageModel.create({
+        sessionId: sessionDoc._id,
+        role: 'assistant',
+        content: aiResult.content,
+        quiz: aiResult.quiz || null,
+      });
+      sessionDoc.updatedAt = new Date();
+      await sessionDoc.save();
+      sessionMeta.updatedAt = sessionDoc.updatedAt;
+      assistantMsgOut = {
         id: String(aiMsgDoc._id),
         sessionId: String(sessionDoc._id),
         role: 'assistant' as const,
         content: aiMsgDoc.content,
         quiz: (aiMsgDoc as any).quiz || null,
         createdAt: aiMsgDoc.createdAt,
-      },
+      };
+    } else {
+      const store = getFallbackStore();
+      const nowIso = new Date().toISOString();
+      assistantMsgOut = {
+        id: `msg-${crypto.randomUUID().slice(0, 12)}`,
+        sessionId: sessionMeta.id,
+        role: 'assistant' as const,
+        content: aiResult.content,
+        imageData: null,
+        quiz: aiResult.quiz || null,
+        createdAt: nowIso,
+      };
+      store.messages.push(assistantMsgOut);
+      const fbSession = store.sessions.find((s) => s.id === sessionMeta.id);
+      if (fbSession) {
+        fbSession.updatedAt = nowIso;
+        sessionMeta.updatedAt = nowIso;
+      }
+      saveFallbackStore();
+    }
+
+    const payload = {
+      session: sessionMeta,
+      userMessage: formattedUserMsg,
+      assistantMessage: assistantMsgOut,
     };
 
     if (wantStream) {

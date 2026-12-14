@@ -22,9 +22,9 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Приложение откроется по адресу: `https://onrender.com`
+Приложение откроется по адресу: `http://localhost:3000` (или `ЗАПУСК.bat` в 1 клик).
 
-### Google Cloud Console — Authorized Redirect URI
-```text
-https://onrender.com/api/auth/google/callback
-```
+### Вход в портал
+- **Без аккаунта в 1 клик** — кнопка «Войти сразу без аккаунта».
+- **Логин и пароль** — быстрая регистрация и вход по логину и паролю.
+- **Google OAuth** — опционально (`http://localhost:3000/api/auth/google/callback`).

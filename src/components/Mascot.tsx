@@ -30,14 +30,52 @@ interface Props {
   className?: string;
 }
 
-const HISTORY_STORAGE_KEY = 'sinfdosh_dono_recent_phrases_v1';
+const HISTORY_STORAGE_KEY = 'sinfdosh_dono_recent_phrases_v2';
+
+const CLIENT_FACTS: Record<Lang, string[]> = {
+  ru: [
+    'Слово «алгоритм» произошло от имени великого математика Аль-Хорезми из Хорезма! 🦉✨',
+    'В обсерватории Мирзо Улугбека в Самарканде длину года вычислили с точностью до секунды! 🔭',
+    'Свет от Солнца летит до Земли 8 минут 20 секунд — мы видим Солнце немного в прошлом! ☀️',
+    'Абу Райхан Беруни за 500 лет до Колумба математически предсказал континент за океаном! 🌍',
+    'У осьминога целых три сердца, а молния в 5 раз горячее поверхности Солнца! ⚡',
+    'Человеческий мозг во время решения задач вырабатывает энергию для маленькой лампочки! 💡',
+  ],
+  uz: [
+    '«Algoritm» atamasi buyuk vatandoshimiz Muhammad al-Xorazmiy nomidan kelib chiqqan! 🦉✨',
+    'Mirzo Ulug‘bek Samarqandda yulduz yilini soniyalar aniqligida hisoblab chiqqan! 🔭',
+    'Quyosh nuri Yerga 8 daqiqa-yu 20 soniyada yetib keladi! ☀️',
+    'Abu Rayhon Beruniy Kolumbdan 500 yil oldin okean ortidagi qit’ani hisoblab topgan! 🌍',
+    'Sakkizoyoqning uchta yuragi bor, chaqmoq esa Quyosh yuzasidan 5 barobar issiq! ⚡',
+    'Miyangiz qiziqarli misol yechayotganda kichik chiroqchani yoqadigan quvvat chiqaradi! 💡',
+  ],
+};
+
+const CLIENT_RIDDLES: Record<Lang, string[]> = {
+  ru: [
+    'Что увеличивается в полтора раза, если перевернуть вверх ногами? (Число 6 превращается в 9!) 🧩',
+    'Что принадлежит тебе, но другие называют это чаще тебя? (Твоё имя!) ✨',
+    'Каких камней не бывает ни в одном море? (Сухих!) 🌊',
+    'У какого слона нет хобота? (У шахматного!) ♟️',
+    'Чем больше из неё берёшь, тем больше она становится. Что это? (Яма!) 🦉',
+    'Что идёт не двигаясь с места? (Время!) ⏳',
+  ],
+  uz: [
+    'Nimani teskari aylantirsangiz, u kattalashadi? (6 raqami 9 ga aylanadi!) 🧩',
+    'U sizniki, lekin uni boshqalar sizdan ko‘proq aytadi. Bu nima? (Ismingiz!) ✨',
+    'Dengiz tubida qanday tosh bo‘lmaydi? (Quruq tosh!) 🌊',
+    'Qaysi filning xartumi bo‘lmaydi? (Shaxmatdagi filning!) ♟️',
+    'Undan qancha olsangiz, shuncha kattalashadi. Bu nima? (Chuqur!) 🦉',
+    'Oyog‘i yo‘q, ammo to‘xtamay yuradi. Bu nima? (Vaqt!) ⏳',
+  ],
+};
 
 function getRecentPhrases(): string[] {
   try {
     const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(-14) : [];
+    return Array.isArray(parsed) ? parsed.slice(-16) : [];
   } catch {
     return [];
   }
@@ -49,23 +87,23 @@ function pushRecentPhrase(phrase: string) {
     if (!clean) return;
     const prev = getRecentPhrases().filter((p) => p !== clean);
     prev.push(clean);
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(prev.slice(-14)));
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(prev.slice(-16)));
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 }
 
-function getTashkentDayStamp(): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Tashkent',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
+function pickLocalFallback(lang: Lang, mode: MascotContext | 'ask', customQ?: string): string {
+  if (customQ) {
+    return lang === 'uz'
+      ? 'Zo‘r savol! Batafsil tahlil uchun «AI-repetitor» bo‘limini oching — birga yechamiz! 🦉✨'
+      : 'Классный вопрос! Открой вкладку «ИИ-репетитор» — разберём подробно по шагам! 🦉✨';
   }
+  const pool = mode === 'riddle' ? CLIENT_RIDDLES[lang] : CLIENT_FACTS[lang];
+  const recent = new Set(getRecentPhrases());
+  const available = pool.filter((x) => !recent.has(x));
+  const list = available.length > 0 ? available : pool;
+  return list[Math.floor(Math.random() * list.length)];
 }
 
 export const Mascot: React.FC<Props> = ({
@@ -97,11 +135,8 @@ export const Mascot: React.FC<Props> = ({
   const clickCounterRef = useRef(0);
 
   const fetchGeminiPhrase = useCallback(
-    async (
-      overrideMode?: MascotContext | 'ask',
-      customQuestion?: string,
-      cacheKeyToSave?: string
-    ) => {
+    async (overrideMode?: MascotContext | 'ask', customQuestion?: string) => {
+      const targetMode = overrideMode || context;
       setLoading(true);
       setBouncing(true);
       window.setTimeout(() => setBouncing(false), 420);
@@ -114,7 +149,7 @@ export const Mascot: React.FC<Props> = ({
           body: JSON.stringify({
             lang,
             grade,
-            context: overrideMode || context,
+            context: targetMode,
             doneCount,
             totalCount,
             bookTitle,
@@ -123,52 +158,35 @@ export const Mascot: React.FC<Props> = ({
             avoidPhrases,
           }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
         if (res.ok && data?.text) {
           const fresh = String(data.text).trim();
           setAiText(fresh);
           if (data.mood) setAiMood(data.mood as MascotMood);
           pushRecentPhrase(fresh);
-          if (cacheKeyToSave) {
-            try {
-              sessionStorage.setItem(
-                cacheKeyToSave,
-                JSON.stringify({ text: fresh, mood: data.mood || mood })
-              );
-            } catch {
-              // ignore
-            }
-          }
+          return;
         }
       } catch {
-        // fallback stays on bubbleText
+        // fallback below
       } finally {
         setLoading(false);
       }
+
+      // Гарантированный мгновенный ответ даже без сети или ключа на Vercel
+      const fallback = pickLocalFallback(lang, targetMode, customQuestion);
+      setAiText(fallback);
+      setAiMood(targetMode === 'riddle' || targetMode === 'fact' ? 'thinking' : mood);
+      pushRecentPhrase(fallback);
     },
     [lang, grade, context, doneCount, totalCount, bookTitle, pageNumber, mood]
   );
 
-  // Каждый день (по дате Ташкента), язык, класс и экран маскот Доно генерирует свежую живую фразу через Gemini API!
+  // При каждом открытии экрана, смене языка или класса Доно генерирует СВЕЖУЮ неповторяющуюся мысль!
   useEffect(() => {
     if (!interactive || !autoFetch || !showBubble) return;
-    const dayStamp = getTashkentDayStamp();
-    const cacheKey = `sinfdosh_dono_daily_${dayStamp}_${lang}_${grade}_${context}`;
-    try {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed?.text) {
-          setAiText(parsed.text);
-          if (parsed.mood) setAiMood(parsed.mood);
-          return;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    fetchGeminiPhrase(context, undefined, cacheKey);
-  }, [interactive, autoFetch, showBubble, lang, grade, context, fetchGeminiPhrase]);
+    fetchGeminiPhrase(context);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [interactive, autoFetch, showBubble, lang, grade, context]);
 
   useEffect(() => {
     return () => {
@@ -213,6 +231,7 @@ export const Mascot: React.FC<Props> = ({
 
   const handleAskSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     const q = question.trim();
     if (!q || loading) return;
     setQuestion('');
@@ -271,31 +290,25 @@ export const Mascot: React.FC<Props> = ({
             />
           )}
 
-          {/* Лапки */}
           <ellipse cx="45" cy="105" rx="9" ry="5" fill="#F59E0B" />
           <ellipse cx="75" cy="105" rx="9" ry="5" fill="#F59E0B" />
 
-          {/* Левое крылышко */}
           <path
             d="M25 60C14 63 11 77 19 86C24 91 31 89 33 82L34 64C32 61 29 59 25 60Z"
             fill="#4338CA"
             className={effectiveMood === 'wave' || effectiveMood === 'celebrate' ? 'mascot-wing-wave' : ''}
           />
 
-          {/* Правое крылышко */}
           <path
             d="M95 60C106 63 109 77 101 86C96 91 89 89 87 82L86 64C88 61 91 59 95 60Z"
             fill="#4338CA"
           />
 
-          {/* Тело совёнка Доно */}
           <rect x="25" y="30" width="70" height="75" rx="34" fill={`url(#${bodyGradId})`} />
 
-          {/* Ушки */}
           <path d="M31 38L23 24L41 31Z" fill="#4F46E5" />
           <path d="M89 38L97 24L79 31Z" fill="#4F46E5" />
 
-          {/* Животик */}
           <ellipse cx="60" cy="79" rx="23" ry="20" fill={`url(#${bellyGradId})`} />
           <path
             d="M49 75Q53 79 57 75M63 75Q67 79 71 75M54 84Q60 89 66 84"
@@ -304,7 +317,6 @@ export const Mascot: React.FC<Props> = ({
             strokeLinecap="round"
           />
 
-          {/* Глаза */}
           <circle cx="45" cy="54" r="14" fill="#FFFFFF" />
           <circle cx="75" cy="54" r="14" fill="#FFFFFF" />
 
@@ -352,14 +364,11 @@ export const Mascot: React.FC<Props> = ({
             </g>
           )}
 
-          {/* Румянец */}
           <ellipse cx="33" cy="64" rx="4.5" ry="2.5" fill="#FB7185" opacity="0.65" />
           <ellipse cx="87" cy="64" rx="4.5" ry="2.5" fill="#FB7185" opacity="0.65" />
 
-          {/* Клювик */}
           <path d="M55 60H65L60 68Z" fill={`url(#${goldGradId})`} />
 
-          {/* Академическая шапочка */}
           <polygon points="60,8 92,20 60,31 28,20" fill="#1E1B4B" />
           <path d="M42 24V31C42 34 50 37 60 37C70 37 78 34 78 31V24" fill="#312E81" />
           <path d="M60 19L86 23V36" stroke="#FBBF24" strokeWidth="2.5" strokeLinecap="round" />
@@ -377,7 +386,6 @@ export const Mascot: React.FC<Props> = ({
             </g>
           )}
 
-          {/* Искра ИИ */}
           <path
             d="M102 20L104.5 25.5L110 28L104.5 30.5L102 36L99.5 30.5L94 28L99.5 25.5Z"
             fill={`url(#${goldGradId})`}
@@ -408,7 +416,7 @@ export const Mascot: React.FC<Props> = ({
                 {lang === 'uz' ? 'Dono AI:' : 'Доно AI:'}
               </span>
               {loading ? (
-                <span className="inline-flex items-center gap-1.5 opacity-80 italic">
+                <span className="inline-flex items-center gap-1.5 opacity-85 italic">
                   <Loader2 className="w-3 h-3 animate-spin inline" />
                   {t.mascotThinking}
                 </span>
@@ -438,8 +446,11 @@ export const Mascot: React.FC<Props> = ({
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => fetchGeminiPhrase('fact')}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold transition active:scale-95 cursor-pointer ${
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fetchGeminiPhrase('fact');
+                }}
+                className={`min-h-[26px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition active:scale-95 disabled:opacity-50 cursor-pointer ${
                   lightBubble
                     ? 'bg-white/20 hover:bg-white/30 text-white'
                     : 'bg-indigo-50 dark:bg-indigo-950/70 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300'
@@ -450,8 +461,11 @@ export const Mascot: React.FC<Props> = ({
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => fetchGeminiPhrase('riddle')}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold transition active:scale-95 cursor-pointer ${
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fetchGeminiPhrase('riddle');
+                }}
+                className={`min-h-[26px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition active:scale-95 disabled:opacity-50 cursor-pointer ${
                   lightBubble
                     ? 'bg-white/20 hover:bg-white/30 text-white'
                     : 'bg-violet-50 dark:bg-violet-950/70 hover:bg-violet-100 dark:hover:bg-violet-900/70 text-violet-700 dark:text-violet-300'
@@ -461,10 +475,13 @@ export const Mascot: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setAskOpen((v) => !v)}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold transition active:scale-95 cursor-pointer ${
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAskOpen((v) => !v);
+                }}
+                className={`min-h-[26px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition active:scale-95 cursor-pointer ${
                   lightBubble
-                    ? 'bg-amber-400/90 hover:bg-amber-400 text-slate-950'
+                    ? 'bg-amber-400/95 hover:bg-amber-400 text-slate-950'
                     : 'bg-amber-100 dark:bg-amber-950/70 hover:bg-amber-200 text-amber-900 dark:text-amber-300'
                 }`}
               >
@@ -474,7 +491,7 @@ export const Mascot: React.FC<Props> = ({
           )}
 
           {askOpen && interactive && (
-            <form onSubmit={handleAskSubmit} className="mt-2 flex items-center gap-1.5">
+            <form onSubmit={handleAskSubmit} onClick={(e) => e.stopPropagation()} className="mt-2 flex items-center gap-1.5">
               <input
                 type="text"
                 value={question}

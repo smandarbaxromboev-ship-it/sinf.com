@@ -58,6 +58,8 @@ cleanStalePdfCache();
 const userSchema = new Schema(
   {
     googleId: { type: String, required: true, unique: true, index: true },
+    username: { type: String, default: '', index: true },
+    passwordHash: { type: String, default: '' },
     name: { type: String, required: true },
     email: { type: String, required: true, unique: true, index: true },
     avatarUrl: { type: String, default: '' },
@@ -165,12 +167,164 @@ export const ChatSessionModel =
 export const ChatMessageModel =
   mongoose.models.ChatMessage || mongoose.model('ChatMessage', chatMessageSchema);
 
+// ==================== АВТОНОМНОЕ ХРАНИЛИЩЕ (ДЛЯ VERCEL БЕЗ MONGODB_URI) ====================
+
+export interface FallbackUser {
+  id: string;
+  googleId: string;
+  username: string;
+  passwordHash: string;
+  name: string;
+  email: string;
+  avatarUrl: string;
+  role: 'student' | 'starosta';
+  grade: number;
+  isOwner: boolean;
+  preferredLang: 'ru' | 'uz';
+}
+
+export interface FallbackLesson {
+  _id: string;
+  grade: number;
+  dayOfWeek: number;
+  lessonNumber: number;
+  startTime: string;
+  endTime: string;
+  subjectKey: string;
+  subjectNameRu: string;
+  subjectNameUz: string;
+  room: string;
+  roomRu: string;
+  roomUz: string;
+  bookId: string | null;
+  homeworkTextRu: string;
+  homeworkTextUz: string;
+  customHomeworkText: string;
+  homeworkPage: number | null;
+  isReplaced: boolean;
+  replacementNote: string;
+  baseCompletedCount: number;
+  updatedBy: string;
+}
+
+export interface FallbackStoreData {
+  users: FallbackUser[];
+  bookOverrides: Record<string, { pageOffset?: number; pdfUrl?: string; localFile?: string | null }>;
+  lessons: FallbackLesson[];
+  completions: Record<string, string[]>;
+  sessions: Array<{ id: string; userId: string; title: string; createdAt: string; updatedAt: string }>;
+  messages: Array<{
+    id: string;
+    sessionId: string;
+    role: 'user' | 'assistant';
+    content: string;
+    imageData: string | null;
+    quiz: any;
+    createdAt: string;
+  }>;
+}
+
+const FALLBACK_FILE = path.join(DATA_DIR, 'fallback-store.json');
+let fallbackCache: FallbackStoreData | null = null;
+let usingFallbackMode = false;
+
+export function isMongoReady(): boolean {
+  return !usingFallbackMode && mongoose.connection.readyState === 1;
+}
+
+export function getFallbackStore(): FallbackStoreData {
+  if (fallbackCache) return fallbackCache;
+  if (fs.existsSync(FALLBACK_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(FALLBACK_FILE, 'utf8'));
+      if (parsed && Array.isArray(parsed.lessons) && parsed.lessons.length > 0) {
+        fallbackCache = parsed;
+        return fallbackCache!;
+      }
+    } catch {
+      // ignore corrupted /tmp file
+    }
+  }
+  fallbackCache = {
+    users: [],
+    bookOverrides: {},
+    lessons: SEED_SCHEDULE.map((l, idx) => ({
+      _id: `seed-${l.grade}-${l.dayOfWeek}-${l.lessonNumber}-${idx}`,
+      grade: l.grade,
+      dayOfWeek: l.dayOfWeek,
+      lessonNumber: l.lessonNumber,
+      startTime: l.startTime,
+      endTime: l.endTime,
+      subjectKey: l.subjectKey,
+      subjectNameRu: l.subjectNameRu,
+      subjectNameUz: l.subjectNameUz,
+      room: '',
+      roomRu: l.roomRu,
+      roomUz: l.roomUz,
+      bookId: l.bookId,
+      homeworkTextRu: l.homeworkTextRu,
+      homeworkTextUz: l.homeworkTextUz,
+      customHomeworkText: '',
+      homeworkPage: l.homeworkPage,
+      isReplaced: false,
+      replacementNote: '',
+      baseCompletedCount: l.baseCompletedCount,
+      updatedBy: '',
+    })),
+    completions: {},
+    sessions: [],
+    messages: [],
+  };
+  saveFallbackStore();
+  return fallbackCache;
+}
+
+export function saveFallbackStore(): void {
+  if (!fallbackCache) return;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(FALLBACK_FILE, JSON.stringify(fallbackCache), 'utf8');
+  } catch {
+    // ignore read-only fs errors
+  }
+}
+
+export function getSeedBooksAsDocs(): any[] {
+  const store = getFallbackStore();
+  return SEED_BOOKS.map((b) => {
+    const ov = store.bookOverrides[b.id];
+    return {
+      bookId: b.id,
+      grade: b.grade,
+      year: b.year,
+      subjectKey: b.subjectKey,
+      subjectName: b.subjectName,
+      subjectNameRu: b.subjectNameRu,
+      subjectNameUz: b.subjectNameUz,
+      title: b.title,
+      authors: b.authors,
+      language: b.language,
+      pdfUrl: ov?.pdfUrl ?? b.pdfUrl,
+      coverUrl: b.coverUrl,
+      hasWebpPages: b.hasWebpPages,
+      localFile: ov?.localFile !== undefined ? ov.localFile : null,
+      portalSource: b.portalSource,
+      pageOffset: ov?.pageOffset ?? b.pageOffset,
+      totalPages: b.totalPages,
+      color: b.color,
+      isNewGeneration: b.isNewGeneration,
+      editionBadge: b.editionBadge,
+    };
+  });
+}
+
 // ==================== ПОДКЛЮЧЕНИЕ К MONGODB И СИНХРОНИЗАЦИЯ ОРИГИНАЛЬНЫХ КНИГ ====================
 
 let connectPromise: Promise<void> | null = null;
 
 // Идемпотентное подключение: безопасно вызывать на каждый запрос (serverless) и при старте
 export function connectMongoDB(): Promise<void> {
+  if (usingFallbackMode) return Promise.resolve();
   if (mongoose.connection.readyState === 1 && connectPromise) return connectPromise;
   if (!connectPromise) {
     connectPromise = connectMongoDBInternal().catch((err) => {
@@ -182,25 +336,34 @@ export function connectMongoDB(): Promise<void> {
 }
 
 async function connectMongoDBInternal(): Promise<void> {
-  if (IS_VERCEL && !process.env.MONGODB_URI) {
-    throw new Error(
-      'На Vercel не задан MONGODB_URI. Создайте бесплатный кластер MongoDB Atlas и добавьте строку подключения в Environment Variables.'
-    );
+  const rawEnvUri = (process.env.MONGODB_URI || '').trim();
+  const isEnvLocal =
+    !rawEnvUri || rawEnvUri.includes('127.0.0.1:27017') || rawEnvUri.includes('localhost:27017');
+
+  // На Vercel без внешней облачной базы работаем автономно (0 настроек, никаких ошибок 503!)
+  if (IS_VERCEL && isEnvLocal) {
+    usingFallbackMode = true;
+    getFallbackStore();
+    console.log('⚡ Vercel: активен автономный режим хранения без настройки MongoDB Atlas');
+    return;
   }
-  const configuredUri = (process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/sinf8').trim();
+
+  const configuredUri = rawEnvUri || 'mongodb://127.0.0.1:27017/sinf8';
 
   try {
     await mongoose.connect(configuredUri, {
       serverSelectionTimeoutMS: 4000,
     });
-    console.log(`🍃 Подключено к MongoDB: ${configuredUri}`);
+    console.log(`🍃 Подключено к MongoDB: ${configuredUri.replace(/:([^@/]+)@/, ':***@')}`);
   } catch (err: any) {
-    const isLocalDefault =
-      configuredUri.includes('127.0.0.1:27017') || configuredUri.includes('localhost:27017');
-
-    if (!isLocalDefault || IS_VERCEL) {
-      console.error('❌ Ошибка подключения к внешнему MONGODB_URI:', err?.message || err);
-      throw err;
+    if (!isEnvLocal || IS_VERCEL) {
+      console.warn(
+        '⚠️ Внешний MONGODB_URI недоступен, переключаемся на автономное хранилище:',
+        err?.message || err
+      );
+      usingFallbackMode = true;
+      getFallbackStore();
+      return;
     }
 
     console.log(
