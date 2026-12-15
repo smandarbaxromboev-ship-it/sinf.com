@@ -425,12 +425,31 @@ export function extractQuizFromResponse(
   return { cleanContent: cleanContent || rawText, quiz: null };
 }
 
-// Самые быстрые проверенные рабочие модели (~1.2 сек до первого слова!)
-const FAST_WORKING_MODELS = [
-  'gemini-3.5-flash-lite',
+// Приоритет моделей: Gemini 4 (Hydrogen / Carbon / Neon) -> актуальный production-алиас Gemini Flash
+const GEMINI_4_PRIORITY_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-4-carbon',
+  'gemini-4-neon',
   'gemini-flash-lite-latest',
-  'gemini-3.1-flash-lite',
+  'gemini-flash-latest',
 ];
+
+const modelCooldownUntil = new Map<string, number>();
+
+function getOrderedActiveModels(): string[] {
+  const now = Date.now();
+  const ready = GEMINI_4_PRIORITY_MODELS.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  return ready.length > 0 ? ready : [...GEMINI_4_PRIORITY_MODELS];
+}
+
+function markModelCooldown(modelName: string, err: any) {
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || '');
+  // 429/404/503 ставим на короткий кулдаун (2 мин), чтобы не терять секунды на каждом сообщении, а потом снова пробовать Gemini 4
+  if (status === 429 || status === 404 || status === 503 || /429|quota|503|UNAVAILABLE/i.test(msg)) {
+    modelCooldownUntil.set(modelName, Date.now() + 2 * 60 * 1000);
+  }
+}
 
 function isRetryableModelError(err: any): boolean {
   const status = Number(err?.status || err?.code || 0);
@@ -470,10 +489,10 @@ async function generateStreamWithAutoModel(
     : baseInstruction;
 
   let lastError: any = null;
-  for (const modelName of FAST_WORKING_MODELS) {
-    // Жёсткий таймаут 6.5 сек до ПЕРВОГО токена: если модель перегружена (503), мгновенно переключаемся на следующую!
+  for (const modelName of getOrderedActiveModels()) {
+    // Жёсткий таймаут 5.5 сек до ПЕРВОГО токена: если модель перегружена (503), мгновенно переключаемся на следующую!
     const firstTokenCtrl = new AbortController();
-    const firstTokenTimer = setTimeout(() => firstTokenCtrl.abort(), 6500);
+    const firstTokenTimer = setTimeout(() => firstTokenCtrl.abort(), 5500);
     let gotFirstToken = false;
 
     try {
@@ -509,9 +528,7 @@ async function generateStreamWithAutoModel(
     } catch (err: any) {
       clearTimeout(firstTokenTimer);
       lastError = err;
-      if (!gotFirstToken && isRetryableModelError(err)) {
-        continue;
-      }
+      markModelCooldown(modelName, err);
       if (isRetryableModelError(err)) {
         continue;
       }
@@ -721,7 +738,14 @@ export async function runUniversalChat(
       ? 'check_notebook'
       : 'step_by_step';
 
-  const extraContextParts: string[] = [modeMap[activeMode]];
+  const extraContextParts: string[] = [
+    modeMap[activeMode],
+    activeLang === 'uz'
+      ? `BUGUNGI HAQIQIY SANA VA VAQT: ${live.formatted} (${live.schoolYear} o‘quv yili).`
+      : activeLang === 'en'
+      ? `CURRENT LIVE DATE & TIME: ${live.formatted} (${live.schoolYear} academic year).`
+      : `ТОЧНАЯ СЕГОДНЯШНЯЯ ДАТА И ВРЕМЯ: ${live.formatted} (${live.schoolYear} учебный год).`,
+  ];
 
   if (tier === 'deep') {
     extraContextParts.push(
@@ -1048,7 +1072,7 @@ STRICT RULES:
 
   try {
     const ai = getClient();
-    for (const modelName of FAST_WORKING_MODELS) {
+    for (const modelName of getOrderedActiveModels()) {
       try {
         const response = await ai.models.generateContent({
           model: modelName,
@@ -1071,7 +1095,8 @@ STRICT RULES:
         if (text) {
           return { text, mood: suggestedMood };
         }
-      } catch {
+      } catch (err: any) {
+        markModelCooldown(modelName, err);
         continue;
       }
     }
