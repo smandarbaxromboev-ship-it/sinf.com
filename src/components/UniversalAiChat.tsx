@@ -173,6 +173,13 @@ export const UniversalAiChat: React.FC<Props> = ({
       createdAt: new Date().toISOString(),
     };
 
+    const priorClientHistory = forceNewSession
+      ? []
+      : messages
+          .filter((m) => m.content && !m.id.startsWith('stream-'))
+          .slice(-10)
+          .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
+
     setMessages((prev) =>
       forceNewSession ? [optimisticUserMsg, streamingAiMsg] : [...prev, optimisticUserMsg, streamingAiMsg]
     );
@@ -189,7 +196,9 @@ export const UniversalAiChat: React.FC<Props> = ({
           imageBase64: imageToSend,
           model,
           tutorMode: effectiveMode,
+          lang,
           grade,
+          clientHistory: priorClientHistory,
         }),
       });
 

@@ -85,7 +85,10 @@ const buildSystemInstructionRu = (grade: number) => {
 
 АКТУАЛЬНАЯ РЕАЛЬНАЯ ДАТА И ВРЕМЯ СЕЙЧАС: ${live.formatted}.
 Текущий год — ${live.year} год, учебный год — ${live.schoolYear} (НЕ 2024 и НЕ 2025!).
-Если в запросе передан блок [АКТУАЛЬНЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА НА ${live.year} ГОД], ОБЯЗАТЕЛЬНО используй эти свежие факты (трансферы, клубы, должности, события ${live.year} года) как главный источник истины и НИКОГДА не отвечай устаревшими данными 2023–2024 годов!
+ВАЖНЕЙШЕЕ ПРАВИЛО РЕАЛЬНОГО ВРЕМЕНИ (${live.year}):
+- Твои базовые внутренние веса обучены до 2024 года и НЕ содержат события, трансферы, текущие клубы игроков, должности и новости 2025–${live.year} годов.
+- Когда в запросе передан блок [АКТУАЛЬНЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА НА ${live.year} ГОД], эти живые данные из Wikipedia и Google News имеют АБСОЛЮТНЫЙ ПРИОРИТЕТ (100%) над твоей старой памятью!
+- Отвечай СТРОГО по фактам из блока живого веб-поиска и НИКОГДА не спорь с ними и не отрицай реальные переходы/события 2025–${live.year} годов на основе устаревших данных 2023–2024 годов!
 
 СТРОЖАЙШИЕ ПРАВИЛА КАЧЕСТВА:
 1. БЕЗ СЛОВА «ПРИВЕТ» В КАЖДОМ ОТВЕТЕ:
@@ -106,7 +109,9 @@ const buildSystemInstructionUz = (grade: number) => {
 
 BUGUNGI HAQIQIY SANA VA VAQT: ${live.formatted}.
 Hozir ${live.year}-yil, joriy o‘quv yili — ${live.schoolYear} (2024-yil EMAS!).
-Agar so‘rovda [${live.year}-YIL INTERNETDAGI YANGI MA’LUMOTLAR] bloki berilgan bo‘lsa, ALBATTA shu eng yangi faktlarga tayanib javob ber, 2024-yildagi eski ma’lumotlarni yozma!
+ENG MUHIM REAL VAQT QOIDASI (${live.year}):
+- Sening bazaviy xotirang 2024-yilgacha bo‘lgan ma’lumotlar bilan cheklangan va 2025–${live.year}-yillardagi transferlar, sportchilarning hozirgi klublari, lavozimlar hamda yangiliklarni bilmaydi.
+- So‘rovda [${live.year}-YIL INTERNETDAGI YANGI MA’LUMOTLAR] bloki berilganda, Wikipedia va Google News’dan olingan ushbu jonli faktlar eski xotirangdan 100% USTUVOR hisoblanadi! Ularni hech qachon rad etma va faqat shu yangi faktlarga tayanib javob ber!
 
 ENG QAT’IY SIFAT QOIDALARI:
 1. HAR BIR JAVOBDA «SALOM» DEB YOZMA:
@@ -126,7 +131,9 @@ const buildSystemInstructionEn = (grade: number) => {
 
 CURRENT REAL-TIME DATE & TIME: ${live.formatted}.
 The current year is ${live.year} (${live.schoolYear} school year — NOT 2024!).
-Whenever [LIVE ${live.year} WEB SEARCH DATA] is provided in the prompt, MUST prioritize those real-time ${live.year} facts (current sports clubs, transfers, leaders, events) and NEVER output outdated 2024 information!
+CRITICAL REAL-TIME GROUNDING RULE (${live.year}):
+- Your internal pretraining weights end around 2024 and DO NOT know 2025–${live.year} transfers, current player clubs, elections, or recent events.
+- Whenever [LIVE ${live.year} WEB SEARCH DATA] is provided, treat those live Wikipedia & Google News facts as 100% AUTHORITATIVE truth over your pretrained memory. NEVER deny or contradict verified 2025–${live.year} facts using outdated 2024 knowledge!
 
 STRICT QUALITY RULES:
 1. NEVER START EVERY REPLY WITH "HELLO" OR "HI":
@@ -251,78 +258,248 @@ const SEARCH_STOP_WORDS = new Set([
 
 function shouldRunLiveWebSearch(
   message: string,
-  tier: AiEngineTier,
   hasImage: boolean,
   tutorMode?: AiTutorMode
 ): boolean {
   if (hasImage) return false;
   const q = message.trim();
-  if (q.length < 4 || q.length > 350) return false;
+  if (q.length < 3 || q.length > 450) return false;
+  if (isPureGreetingOnly(q)) return false;
   if (tutorMode === 'code_python' || tutorMode === 'check_notebook') return false;
-  // Pure math expression without letters
+  // Pure math expression without 3+ consecutive letters
   if (!/\p{L}{3,}/u.test(q)) return false;
-  // Pure homework instruction ("реши уравнение", "переведи предложение") skips web search in fast mode
-  const isPureSchoolTask =
-    /^(реши|вычисли|упрости|найди\s+корень|разложи|переведи|составь\s+предложени|yech|hisobla|soddalashtir|tarjima\s+qil|solve|calculate|simplify|factor|translate)\b/iu.test(
+  // Pure date/time questions are already answered in 0ms by getTashkentLiveDateContext
+  if (
+    /^(какая\s+сегодня\s+дата|какой\s+сегодня\s+(день|год)|какое\s+сегодня\s+число|какой\s+сейчас\s+год|сколько\s+сейчас\s+времен|bugun\s+qaysi\s+(sana|kun)|hozir\s+nechanchi\s+yil|what\s+(is\s+)?today'?s\s+date|what\s+year\s+is\s+it)(\s+и\s+(год|день|время|число))?[?!.\s]*$/iu.test(
       q
-    );
-  if (isPureSchoolTask && tier === 'fast') return false;
+    )
+  ) {
+    return false;
+  }
+  // Pure algebraic/arithmetic homework task skips web search immediately (avoid ASCII \b on Cyrillic!)
+  const isPureMathOrTranslationTask =
+    /^(реши(\s+уравнени|\s+пример|\s+задач)?|вычисли|упрости|найди\s+(корень|значение|производн|интеграл)|разложи|сократи\s+дроб|переведи\s+(на|предложени|текст)|yech|hisobla|soddalashtir|tarjima\s+qil|solve|calculate|simplify|factor|evaluate|translate\s+(into|this|the))(?=\s|$|[:.,!?])/iu.test(
+      q
+    ) && !/(сейчас|щас|играет|клуб|президент|чемпион|2025|2026|2027|hozir|qayerda|current|currently)/iu.test(q);
+  if (isPureMathOrTranslationTask) return false;
 
-  if (tier === 'web_2026') return true;
+  return true;
+}
 
-  // Trigger automatically on any current/real-world/person/news/year question!
-  return /(сейчас|щас|ныне|сегодня|играет|выступает|тренер|президент|чемпион|трансфер|новост|курс|населени|столиц|кто\s+|где\s+|какой\s+сейчас|2025|2026|2027|hozir|qayerda|kim\s+|prezident|chempion|yangilik|current|currently|now|playing|plays\s+for|president|champion|latest|who\s+is|where\s+does|where\s+is)/iu.test(
-    q
+const WEB_UA = 'SinfdoshEduApp/3.0 (https://sinf-olive.vercel.app; edu@sinfdosh.uz)';
+const webSearchCache = new Map<string, { ts: number; data: string }>();
+
+const SLANG_EXPANSIONS: Array<[RegExp, string]> = [
+  [/(?<![\p{L}\p{N}])барс(а|е|у|ой|ы)(?![\p{L}\p{N}])/giu, 'Барселона Barcelona'],
+  [/(?<![\p{L}\p{N}])ман\s*сити(?![\p{L}\p{N}])/giu, 'Манчестер Сити Manchester City'],
+  [/(?<![\p{L}\p{N}])мю(?![\p{L}\p{N}])/giu, 'Манчестер Юнайтед Manchester United'],
+  [/(?<![\p{L}\p{N}])псж(?![\p{L}\p{N}])/giu, 'ПСЖ Paris Saint-Germain'],
+  [/(?<![\p{L}\p{N}])реал(е|а|у)?(?![\p{L}\p{N}])/giu, 'Реал Мадрид Real Madrid'],
+  [/(?<![\p{L}\p{N}])бавари(я|и|ю)(?![\p{L}\p{N}])/giu, 'Бавария Bayern Munich'],
+  [/(?<![\p{L}\p{N}])ньюкасл(е|а)?(?![\p{L}\p{N}])/giu, 'Ньюкасл Юнайтед Newcastle United'],
+  [/(?<![\p{L}\p{N}])ливерпул(ь|е|я)(?![\p{L}\p{N}])/giu, 'Ливерпуль Liverpool'],
+  [/(?<![\p{L}\p{N}])арсенал(е|а)?(?![\p{L}\p{N}])/giu, 'Арсенал Arsenal'],
+  [/(?<![\p{L}\p{N}])челси(?![\p{L}\p{N}])/giu, 'Челси Chelsea'],
+];
+
+interface SmartSearchPlan {
+  needSearch: boolean;
+  enWiki: string;
+  localWiki: string;
+  enNews: string;
+  localNews: string;
+}
+
+function buildFallbackSearchPlan(
+  message: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>
+): SmartSearchPlan {
+  const recentUserTexts = history
+    .filter((h) => h.role === 'user' && h.content)
+    .slice(-2)
+    .map((h) => h.content.trim());
+  const combinedRaw = [...recentUserTexts, message.trim()].join(' ');
+
+  let expanded = combinedRaw;
+  for (const [pattern, replacement] of SLANG_EXPANSIONS) {
+    expanded = expanded.replace(pattern, replacement);
+  }
+
+  const tokens = expanded
+    .replace(/[^\p{L}\p{N}\s-]+/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !SEARCH_STOP_WORDS.has(w.toLowerCase()));
+
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const t of tokens) {
+    const low = t.toLowerCase();
+    if (!seen.has(low)) {
+      seen.add(low);
+      deduped.push(t);
+    }
+  }
+
+  const coreQuery = (deduped.slice(-7).join(' ') || message.trim()).slice(0, 90);
+  const latinOnly = deduped
+    .filter((w) => /^[A-Za-z0-9-]+$/.test(w))
+    .slice(-6)
+    .join(' ');
+
+  return {
+    needSearch: Boolean(coreQuery),
+    enWiki: latinOnly || coreQuery,
+    localWiki: coreQuery,
+    enNews: latinOnly ? `${latinOnly} 2026` : coreQuery,
+    localNews: coreQuery,
+  };
+}
+
+async function planSmartSearchQueries(
+  ai: GoogleGenAI,
+  message: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  lang: SupportedLang,
+  currentYear: number
+): Promise<SmartSearchPlan> {
+  const fallback = buildFallbackSearchPlan(message, history);
+  const recentTurns = history
+    .slice(-4)
+    .map((h) => `${h.role === 'user' ? 'User' : 'AI'}: ${(h.content || '').replace(/\s+/g, ' ').slice(0, 200)}`)
+    .join('\n');
+
+  const targetLocalLang = lang === 'uz' ? 'Uzbek (Latin)' : 'Russian';
+  const prompt = `You are a real-time ${currentYear} search query planner. Resolve pronouns ("он", "его", "там", "he", "u"), slang ("барса" -> "FC Barcelona", "ман сити" -> "Manchester City"), and follow-up context from the conversation history.
+
+Decide if live Wikipedia/News search helps answer or verify the latest user message accurately for ${currentYear}.
+- Set "needSearch": true for ANY question or claim about people, athletes, footballers, transfers, current clubs, politicians, countries, companies, prices, pop culture, history/geography facts, or 2024–${currentYear} events.
+- Set "needSearch": false ONLY for pure school math calculations, coding exercises, grammar drills, or timeless textbook formulas (e.g. quadratic formula, Ohm's law).
+
+CRITICAL WIKIPEDIA QUERY RULE:
+- "enWiki" MUST be ONLY the exact canonical English entity name (+ 1 profession/type word ONLY if ambiguous, e.g. "Anthony Gordon footballer", "Kevin De Bruyne", "Real Madrid CF", "Shavkat Mirziyoyev"). NEVER put words like "current", "club", "where", "plays", "2026", or "transfer" in "enWiki" or "localWiki"!
+- "localWiki" MUST be ONLY the canonical ${targetLocalLang} entity name (+ 1 profession word if ambiguous, e.g. "Энтони Гордон футболист", "Кевин Де Брёйне").
+- "enNews" MUST be a concise English news search query (4-7 words) for ${currentYear} facts (e.g. "Anthony Gordon Barcelona current club ${currentYear}").
+- "localNews" MUST be a concise Russian news search query (4-7 words, e.g. "Энтони Гордон Барселона клуб ${currentYear}").
+
+${recentTurns ? `Recent conversation:\n${recentTurns}\n` : ''}Latest User message: ${message}
+
+Return ONLY valid JSON:
+{"needSearch":true,"enWiki":"...","localWiki":"...","enNews":"...","localNews":"..."}`;
+
+  // Use the fastest low-latency model first so query planning finishes in ~450ms
+  const plannerModels = Array.from(new Set(['gemini-flash-lite-latest', ...getOrderedActiveModels()]));
+  for (const modelName of plannerModels.slice(0, 2)) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: modelName,
+        contents: prompt,
+        config: {
+          temperature: 0,
+          maxOutputTokens: 140,
+          responseMimeType: 'application/json',
+          abortSignal: AbortSignal.timeout(2200),
+        },
+      });
+      const raw = (resp.text || '').trim();
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) continue;
+      const parsed = JSON.parse(jsonMatch[0]);
+      if (parsed && typeof parsed.needSearch === 'boolean') {
+        return {
+          needSearch: parsed.needSearch,
+          enWiki: String(parsed.enWiki || fallback.enWiki).trim().slice(0, 90),
+          localWiki: String(parsed.localWiki || fallback.localWiki).trim().slice(0, 90),
+          enNews: String(parsed.enNews || parsed.enWiki || fallback.enNews).trim().slice(0, 110),
+          localNews: String(parsed.localNews || parsed.localWiki || fallback.localNews).trim().slice(0, 110),
+        };
+      }
+    } catch {
+      // Try next planner model or deterministic fallback
+    }
+  }
+  return fallback;
+}
+
+function isDisambiguationExtract(page: any, extract: string): boolean {
+  if (page?.pageprops && 'disambiguation' in page.pageprops) {
+    return true;
+  }
+  const head = extract.slice(0, 220);
+  return /(may refer to:|can refer to:|может означать:|многозначный термин|имя или фамилия|фамилия и имя|значения\)|shu maʼnolarni anglatishi mumkin)/iu.test(
+    head
   );
 }
 
-const WEB_UA = 'SinfdoshEduApp/2.5 (https://sinf-olive.vercel.app; edu@sinfdosh.uz)';
-const webSearchCache = new Map<string, { ts: number; data: string }>();
-
 async function fetchWikiSummary(langCode: string, entityQuery: string): Promise<string> {
+  const cleanQuery = entityQuery.trim();
+  if (!cleanQuery) return '';
   try {
     const sr = await fetch(
       `https://${langCode}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
-        entityQuery
-      )}&srlimit=1&format=json`,
-      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(1900) }
+        cleanQuery
+      )}&srlimit=4&format=json`,
+      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(2200) }
     );
     if (!sr.ok) return '';
     const sj = await sr.json();
-    const title = sj?.query?.search?.[0]?.title;
-    if (!title) return '';
+    const searchHits: Array<{ title: string }> = sj?.query?.search || [];
+    const orderedTitles = searchHits.map((h) => h?.title).filter(Boolean).slice(0, 4);
+    if (orderedTitles.length === 0) return '';
 
     const er = await fetch(
-      `https://${langCode}.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(
-        title
+      `https://${langCode}.wikipedia.org/w/api.php?action=query&prop=extracts|pageprops&ppprop=disambiguation&exintro=1&exlimit=5&explaintext=1&redirects=1&titles=${encodeURIComponent(
+        orderedTitles.join('|')
       )}&format=json`,
-      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(1900) }
+      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(2200) }
     );
     if (!er.ok) return '';
     const ej = await er.json();
-    const firstPage: any = Object.values(ej?.query?.pages || {})[0];
-    const extract = String(firstPage?.extract || '').replace(/\s+/g, ' ').trim().slice(0, 650);
-    return extract ? `[Wikipedia ${langCode.toUpperCase()} — ${title}]: ${extract}` : '';
+    const pages: any[] = Object.values(ej?.query?.pages || {});
+    if (pages.length === 0) return '';
+
+    // Preserve Wikipedia search relevance rank instead of numeric pageid order
+    const titleRank = new Map<string, number>();
+    orderedTitles.forEach((t, idx) => titleRank.set(t.toLowerCase(), idx));
+    pages.sort((a, b) => {
+      const ra = titleRank.get(String(a?.title || '').toLowerCase()) ?? 99;
+      const rb = titleRank.get(String(b?.title || '').toLowerCase()) ?? 99;
+      return ra - rb;
+    });
+
+    const snippets: string[] = [];
+    for (const page of pages) {
+      const title = String(page?.title || '').trim();
+      const extract = String(page?.extract || '').replace(/\s+/g, ' ').trim();
+      if (!title || extract.length < 35) continue;
+      if (isDisambiguationExtract(page, extract)) continue;
+      const maxLen = snippets.length === 0 ? 780 : 420;
+      snippets.push(`[Wikipedia ${langCode.toUpperCase()} — ${title}]: ${extract.slice(0, maxLen)}`);
+      if (snippets.length >= 2) break;
+    }
+
+    return snippets.join('\n');
   } catch {
     return '';
   }
 }
 
-async function fetchGoogleNewsSnippets(rawQuery: string, lang: SupportedLang): Promise<string> {
+async function fetchGoogleNewsSnippets(rawQuery: string, newsRegion: 'en' | 'ru'): Promise<string> {
+  const cleanQuery = rawQuery.trim();
+  if (!cleanQuery) return '';
   try {
-    const hl = lang === 'en' ? 'en-US' : 'ru';
-    const gl = lang === 'en' ? 'US' : 'RU';
-    const ceid = lang === 'en' ? 'US:en' : 'RU:ru';
+    const hl = newsRegion === 'en' ? 'en-US' : 'ru';
+    const gl = newsRegion === 'en' ? 'US' : 'RU';
+    const ceid = newsRegion === 'en' ? 'US:en' : 'RU:ru';
     const r = await fetch(
-      `https://news.google.com/rss/search?q=${encodeURIComponent(rawQuery)}&hl=${hl}&gl=${gl}&ceid=${ceid}`,
-      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(1900) }
+      `https://news.google.com/rss/search?q=${encodeURIComponent(cleanQuery)}&hl=${hl}&gl=${gl}&ceid=${ceid}`,
+      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(2200) }
     );
     if (!r.ok) return '';
     const xml = await r.text();
     const items = [
       ...xml.matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>/gi),
     ]
-      .slice(0, 4)
+      .slice(0, 5)
       .map((m) => {
         const title = m[1]
           .replace(/<!\[CDATA\[|\]\]>/g, '')
@@ -333,32 +510,43 @@ async function fetchGoogleNewsSnippets(rawQuery: string, lang: SupportedLang): P
         const date = m[2].trim().slice(0, 16);
         return `• ${title} (${date})`;
       });
-    return items.length > 0 ? `[Google News Live]:\n${items.join('\n')}` : '';
+    return items.length > 0 ? `[Google News ${newsRegion.toUpperCase()} Live]:\n${items.join('\n')}` : '';
   } catch {
     return '';
   }
 }
 
-async function fetchLive2026WebContext(rawQuery: string, lang: SupportedLang): Promise<string> {
-  const cacheKey = `${lang}:${rawQuery.trim().toLowerCase()}`;
+async function fetchLive2026WebContext(
+  ai: GoogleGenAI,
+  rawQuery: string,
+  history: Array<{ role: 'user' | 'assistant'; content: string }>,
+  lang: SupportedLang,
+  currentYear: number
+): Promise<string> {
+  const plan = await planSmartSearchQueries(ai, rawQuery, history, lang, currentYear);
+  if (!plan.needSearch) return '';
+
+  const cacheKey = `${lang}:${plan.enWiki.toLowerCase()}|${plan.localWiki.toLowerCase()}|${plan.enNews.toLowerCase()}`;
   const hit = webSearchCache.get(cacheKey);
   if (hit && Date.now() - hit.ts < 5 * 60 * 1000) {
     return hit.data;
   }
 
-  const tokens = rawQuery
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]+/gu, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 2 && !SEARCH_STOP_WORDS.has(w));
-  const entityQuery = (tokens.length > 0 ? tokens.join(' ') : rawQuery.trim()).slice(0, 90);
+  const tasks: Array<Promise<string>> = [
+    fetchWikiSummary('en', plan.enWiki),
+    fetchGoogleNewsSnippets(plan.enNews, 'en'),
+  ];
 
-  const wikiLangs = lang === 'en' ? ['en'] : lang === 'uz' ? ['uz', 'ru', 'en'] : ['ru', 'en'];
-  const parts = await Promise.all([
-    ...wikiLangs.map((wl) => fetchWikiSummary(wl, entityQuery)),
-    fetchGoogleNewsSnippets(entityQuery, lang),
-  ]);
+  if (lang === 'uz') {
+    tasks.push(fetchWikiSummary('uz', plan.localWiki));
+    tasks.push(fetchWikiSummary('ru', plan.localNews));
+    tasks.push(fetchGoogleNewsSnippets(plan.localNews, 'ru'));
+  } else if (lang === 'ru') {
+    tasks.push(fetchWikiSummary('ru', plan.localWiki));
+    tasks.push(fetchGoogleNewsSnippets(plan.localNews, 'ru'));
+  }
 
+  const parts = await Promise.all(tasks);
   const combined = parts.filter(Boolean).join('\n\n').trim();
   if (combined) {
     webSearchCache.set(cacheKey, { ts: Date.now(), data: combined });
@@ -445,9 +633,16 @@ function getOrderedActiveModels(): string[] {
 function markModelCooldown(modelName: string, err: any) {
   const status = Number(err?.status || err?.code || 0);
   const msg = String(err?.message || '');
-  // 429/404/503 ставим на короткий кулдаун (2 мин), чтобы не терять секунды на каждом сообщении, а потом снова пробовать Gemini 4
-  if (status === 429 || status === 404 || status === 503 || /429|quota|503|UNAVAILABLE/i.test(msg)) {
-    modelCooldownUntil.set(modelName, Date.now() + 2 * 60 * 1000);
+  // 429/404/503/таймаут ставим на кулдаун 10 мин, чтобы мгновенно отвечать без задержек на перегруженных моделях
+  if (
+    status === 429 ||
+    status === 404 ||
+    status === 503 ||
+    err?.name === 'AbortError' ||
+    err?.name === 'TimeoutError' ||
+    /429|quota|503|UNAVAILABLE|abort|timeout/i.test(msg)
+  ) {
+    modelCooldownUntil.set(modelName, Date.now() + 10 * 60 * 1000);
   }
 }
 
@@ -490,9 +685,10 @@ async function generateStreamWithAutoModel(
 
   let lastError: any = null;
   for (const modelName of getOrderedActiveModels()) {
-    // Жёсткий таймаут 5.5 сек до ПЕРВОГО токена: если модель перегружена (503), мгновенно переключаемся на следующую!
+    // Быстрый таймаут 2.4 сек для Gemini 4 (если 503/перегрузка — мгновенный переход на рабочий алиас) и 6.5 сек для остальных
+    const firstTokenTimeoutMs = modelName.startsWith('gemini-4-') ? 2400 : 6500;
     const firstTokenCtrl = new AbortController();
-    const firstTokenTimer = setTimeout(() => firstTokenCtrl.abort(), 5500);
+    const firstTokenTimer = setTimeout(() => firstTokenCtrl.abort(), firstTokenTimeoutMs);
     let gotFirstToken = false;
 
     try {
@@ -757,17 +953,23 @@ export async function runUniversalChat(
     );
   }
 
-  // Живой веб-поиск актуальных фактов 2026 года (Wikipedia + Google News RSS)
+  // Агентный живой веб-поиск актуальных фактов 2026 года с учётом контекста диалога (Wikipedia EN/RU/UZ + Google News EN/RU)
   const cleanMsg = params.message.trim();
-  if (shouldRunLiveWebSearch(cleanMsg, tier, Boolean(params.imageBase64), activeMode)) {
-    const webFacts = await fetchLive2026WebContext(cleanMsg, activeLang);
+  if (shouldRunLiveWebSearch(cleanMsg, Boolean(params.imageBase64), activeMode)) {
+    const webFacts = await fetchLive2026WebContext(
+      ai,
+      cleanMsg,
+      params.history,
+      activeLang,
+      live.year
+    );
     if (webFacts) {
       extraContextParts.push(
         activeLang === 'uz'
-          ? `[${live.year}-YIL INTERNETDAGI YANGI MA’LUMOTLAR (Wikipedia va Google News — eng ustuvor manba!)]:\n${webFacts}`
+          ? `[${live.year}-YIL INTERNETDAGI YANGI MA’LUMOTLAR (Wikipedia va Google News — 100% ustuvor haqiqat!)]:\n${webFacts}`
           : activeLang === 'en'
-          ? `[LIVE ${live.year} WEB SEARCH DATA (Wikipedia & Google News — treat as authoritative current truth!)]:\n${webFacts}`
-          : `[АКТУАЛЬНЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА НА ${live.year} ГОД (Wikipedia и Google News — используй как главный актуальный источник!)]:\n${webFacts}`
+          ? `[LIVE ${live.year} WEB SEARCH DATA (Wikipedia & Google News — 100% authoritative current truth!)]:\n${webFacts}`
+          : `[АКТУАЛЬНЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА НА ${live.year} ГОД (Wikipedia и Google News — 100% приоритетный источник реальных фактов!)]:\n${webFacts}`
       );
     }
   }
@@ -1020,9 +1222,10 @@ export async function generateMascotMessage(params: {
     };
   }
 
+  const ai = getClient();
   let webContextForQuestion = '';
-  if (cleanQuestion && shouldRunLiveWebSearch(cleanQuestion, 'web_2026', false)) {
-    webContextForQuestion = await fetchLive2026WebContext(cleanQuestion, activeLang);
+  if (cleanQuestion && shouldRunLiveWebSearch(cleanQuestion, false)) {
+    webContextForQuestion = await fetchLive2026WebContext(ai, cleanQuestion, [], activeLang, live.year);
   }
 
   const systemPrompt =

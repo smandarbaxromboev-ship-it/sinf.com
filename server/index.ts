@@ -2319,6 +2319,16 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
         content: d.content as string,
         imageData: (d.imageData || null) as string | null,
       }));
+      if (history.length === 0 && Array.isArray(req.body?.clientHistory)) {
+        history = req.body.clientHistory
+          .filter((item: any) => item && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+          .slice(-10)
+          .map((item: any) => ({
+            role: item.role as 'user' | 'assistant',
+            content: String(item.content).slice(0, 1500),
+            imageData: null,
+          }));
+      }
 
       const userMsgDoc = await ChatMessageModel.create({
         sessionId: sessionDoc._id,
@@ -2350,7 +2360,7 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
       const nowIso = new Date().toISOString();
       if (!fbSession) {
         fbSession = {
-          id: `sess-${crypto.randomUUID().slice(0, 12)}`,
+          id: sessionId && String(sessionId).startsWith('sess-') ? String(sessionId) : `sess-${crypto.randomUUID().slice(0, 12)}`,
           userId: user.id,
           title: (cleanText || defaultPhotoTitle).slice(0, 60),
           createdAt: nowIso,
@@ -2370,6 +2380,16 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
           content: m.content,
           imageData: m.imageData,
         }));
+      if (history.length === 0 && Array.isArray(req.body?.clientHistory)) {
+        history = req.body.clientHistory
+          .filter((item: any) => item && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+          .slice(-10)
+          .map((item: any) => ({
+            role: item.role as 'user' | 'assistant',
+            content: String(item.content).slice(0, 1500),
+            imageData: null,
+          }));
+      }
       formattedUserMsg = {
         id: `msg-${crypto.randomUUID().slice(0, 12)}`,
         sessionId: fbSession.id,
