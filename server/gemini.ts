@@ -222,23 +222,19 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
 
 function isPureGreetingOnly(userMsg: string): boolean {
   const clean = userMsg.trim().replace(/[!.?,)+]+/g, '').toLowerCase();
-  return /^(привет|здравствуй|здравствуйте|салам|салом|salom|assalomu alaykum|hi|hello|hey)$/.test(
+  return /^(привет|здравствуй|здравствуйте|салам|салом|salom|assalomu alaykum|hi|hello|hey|ghbdtn|rgtkbp)$/.test(
     clean
   );
 }
 
 export function stripFillerGreeting(text: string, userMsg = ''): string {
   if (!text || isPureGreetingOnly(userMsg)) return text;
-  return text
-    .replace(
-      /^(?:👋\s*)?(?:привет(?:ствую)?|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|salom|assalomu\s+alaykum|hello|hi\s+there|hi)[,!.\s—–-]*(?:[а-яёa-z‘’]+\s*[,!]\s*)?/iu,
-      (match, offset, full) => {
-        const rest = full.slice(offset + match.length).trimStart();
-        if (!rest) return match;
-        return rest[0].toUpperCase() === rest[0] ? '' : '';
-      }
-    )
-    .replace(/^\s*([a-zа-яёo‘g‘])/u, (_, ch: string) => ch.toUpperCase());
+  const stripped = text.replace(
+    /^(?:👋\s*)?(?:привет(?:ствую)?|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|salom|assalomu\s+alaykum|hello|hi\s+there|hi)(?:,\s*(?:друг|ребята|ученик|школьник|do‘stim|o‘quvchi|bolalar|friend|there))?[!.,\s—–-]+/iu,
+    ''
+  );
+  if (!stripped.trim()) return text;
+  return stripped.replace(/^\s*([a-zа-яёo‘g‘])/u, (_, ch: string) => ch.toUpperCase());
 }
 
 // ==================== ЖИВОЙ ВЕБ-ПОИСК 2026 (WIKIPEDIA + GOOGLE NEWS RSS) ====================
@@ -395,9 +391,8 @@ Return ONLY valid JSON:
         contents: prompt,
         config: {
           temperature: 0,
-          maxOutputTokens: 140,
-          responseMimeType: 'application/json',
-          abortSignal: AbortSignal.timeout(2200),
+          maxOutputTokens: 260,
+          abortSignal: AbortSignal.timeout(2800),
         },
       });
       const raw = (resp.text || '').trim();
@@ -633,16 +628,23 @@ function getOrderedActiveModels(): string[] {
 function markModelCooldown(modelName: string, err: any) {
   const status = Number(err?.status || err?.code || 0);
   const msg = String(err?.message || '');
-  // 429/404/503/таймаут ставим на кулдаун 10 мин, чтобы мгновенно отвечать без задержек на перегруженных моделях
-  if (
+  const isQuotaOrUnavailable =
     status === 429 ||
     status === 404 ||
     status === 503 ||
     err?.name === 'AbortError' ||
     err?.name === 'TimeoutError' ||
-    /429|quota|503|UNAVAILABLE|abort|timeout/i.test(msg)
-  ) {
-    modelCooldownUntil.set(modelName, Date.now() + 10 * 60 * 1000);
+    /429|quota|503|UNAVAILABLE|RESOURCE_EXHAUSTED|abort|timeout|Incomplete JSON/i.test(msg);
+
+  if (isQuotaOrUnavailable) {
+    const until = Date.now() + 10 * 60 * 1000;
+    modelCooldownUntil.set(modelName, until);
+    // Если экспериментальная линейка gemini-4-* вернула 429 (квота 0 на ключе), сразу ставим соседние gemini-4-* на кулдаун, чтобы не терять секунды
+    if (modelName.startsWith('gemini-4-') && (status === 429 || /429|quota|RESOURCE_EXHAUSTED/i.test(msg))) {
+      for (const m of GEMINI_4_PRIORITY_MODELS) {
+        if (m.startsWith('gemini-4-')) modelCooldownUntil.set(m, until);
+      }
+    }
   }
 }
 
@@ -650,17 +652,135 @@ function isRetryableModelError(err: any): boolean {
   const status = Number(err?.status || err?.code || 0);
   const msg = String(err?.message || '');
   return (
+    status === 400 ||
     status === 404 ||
+    status === 429 ||
     status === 500 ||
+    status === 502 ||
     status === 503 ||
     status === 504 ||
-    status === 429 ||
     err?.name === 'AbortError' ||
     err?.name === 'TimeoutError' ||
-    /abort|timeout|fetch failed|overloaded|404|429|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|NOT_FOUND|no longer available/i.test(
+    err?.name === 'SyntaxError' ||
+    /Incomplete JSON|JSON|parse|stream|chunk|abort|timeout|fetch failed|network|ECONN|socket|overloaded|404|429|500|502|503|504|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|NOT_FOUND|no longer available/i.test(
       msg
     )
   );
+}
+
+export function localizeAiError(err: any, lang: SupportedLang = 'ru'): string {
+  const msg = String(err?.message || '');
+  // Если сообщение уже локализовано и не содержит сырых технических ошибок SDK
+  if (lang === 'ru' && /[А-Яа-яЁё]/.test(msg) && !/JSON|fetch|SDK|GoogleGenAI|API_KEY/i.test(msg)) {
+    return msg;
+  }
+  if (lang === 'uz' && /(urinish|aloqa|xatolik|tugmasini)/i.test(msg)) {
+    return msg;
+  }
+  if (/abort|timeout|fetch failed|ENOTFOUND|ECONN/i.test(msg)) {
+    return lang === 'uz'
+      ? 'Internet sekinligi sababli AI bilan aloqa uzildi. «Qayta urinish» tugmasini bosing.'
+      : lang === 'en'
+      ? 'Connection timed out due to slow network. Please click "Retry".'
+      : 'Соединение с ИИ прервалось из-за медленной сети. Нажмите «Повторить».';
+  }
+  if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) {
+    return lang === 'uz'
+      ? 'AI serveri hozir juda band. Bir necha soniyadan so‘ng «Qayta urinish» tugmasini bosing.'
+      : lang === 'en'
+      ? 'AI server is currently busy. Please wait a few seconds and click "Retry".'
+      : 'Сервер ИИ сейчас перегружен запросами. Подождите пару секунд и нажмите «Повторить».';
+  }
+  return lang === 'uz'
+    ? 'AI javobini olishda vaqtinchalik uzilish yuz berdi. «Qayta urinish» tugmasini bosing.'
+    : lang === 'en'
+    ? 'Temporary issue getting AI response. Please click "Retry".'
+    : 'Временная заминка при получении ответа ИИ. Нажмите «Повторить».';
+}
+
+function buildFinalTurnLanguageLock(lang: SupportedLang): string {
+  if (lang === 'uz') {
+    return `\n\n[QAT’IY TIL QOIDASI — FAQAT O‘ZBEK TILI (LOTIN): Foydalanuvchi interfeysda O‘ZBEK TILINI tanlagan! Oldingi suhbat tarixi, internetdan olingan ma’lumotlar yoki savol matni rus/ingliz tilida bo‘lsa ham, BARCHA faktlarni tarjima qil va BUTUN JAVOBINGNI (izohlar, qadamlar, yakuniy xulosa va <quiz_json> test savollarini) 100% FAQAT SOF ADABIY O‘ZBEK TILIDA (lotin yozuvida: o‘, g‘, sh, ch, ’) YOZ! Rus tilida (kirill yozuvida) yoki ingliz tilida javob berish QAT’IYAN TAQIQLANADI!]`;
+  }
+  if (lang === 'en') {
+    return `\n\n[STRICT OUTPUT LANGUAGE LOCK — ENGLISH ONLY: The user selected ENGLISH as their active language! Regardless of whether earlier chat history, web search facts, or the user's message are in Russian or Uzbek, translate all facts and write your ENTIRE response (all steps, explanations, conclusions, and <quiz_json> items) 100% IN NATURAL, CLEAR ENGLISH ONLY! Replying in Russian or Uzbek is STRICTLY FORBIDDEN!]`;
+  }
+  return `\n\n[СТРОЖАЙШЕЕ ТРЕБОВАНИЕ ЯЗЫКА — ТОЛЬКО РУССКИЙ ЯЗЫК: В интерфейсе выбран РУССКИЙ ЯЗЫК! Независимо от того, на каком языке написаны прошлые сообщения, выдержки из англоязычного интернета или сам ввод ученика (даже если ученик случайно набрал текст в английской раскладке клавиатуры), переведи все факты и напиши ВЕСЬ свой ответ (все шаги, объяснения, выводы и вопросы в <quiz_json>) НА 100% ЧИСТОМ РУССКОМ ЯЗЫКЕ! Отвечать на английском или узбекском языке КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО!]`;
+}
+
+function needsLanguageRewrite(text: string, targetLang: SupportedLang, allowForeignQuotes: boolean): boolean {
+  // Убираем код, формулы LaTeX и блок <quiz_json> для чистого анализа языка текста
+  const prose = text
+    .replace(/<quiz_json>[\s\S]*?<\/quiz_json>/gi, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\$\$[\s\S]*?\$\$/g, ' ')
+    .replace(/\$[^$\n]+\$/g, ' ')
+    .replace(/`[^`\n]+`/g, ' ');
+
+  const cyrCount = (prose.match(/[А-Яа-яЁё]/g) || []).length;
+  const latCount = (prose.match(/[A-Za-z]/g) || []).length;
+  const totalLetters = cyrCount + latCount;
+  if (totalLetters < 16) return false;
+
+  if (targetLang === 'uz') {
+    // В узбекском (латиница) кириллица недопустима!
+    if (cyrCount / totalLetters > 0.12) return true;
+    // Проверка: не ответил ли ИИ случайно на английском вместо узбекского
+    const enStopMatches = (prose.match(/\b(the|is|are|was|were|with|from|that|this|which|have|has|for|and|your|here)\b/gi) || []).length;
+    const uzWordMatches = (prose.match(/\b(va|uchun|bilan|ham|bo‘l|qil|emas|kerak|sinf|javob|yechim|yil|shu|bu|lekin|yoki|esa|deb|mana)\b/giu) || []).length;
+    if (!allowForeignQuotes && enStopMatches >= 4 && uzWordMatches === 0) return true;
+    return false;
+  }
+
+  if (targetLang === 'ru') {
+    // В русском ответе обязана доминировать кириллица (даже в упражнениях по языкам разбор идёт на русском)
+    const minCyrRatio = allowForeignQuotes ? 0.18 : 0.42;
+    return cyrCount / totalLetters < minCyrRatio;
+  }
+
+  // targetLang === 'en'
+  if (cyrCount / totalLetters > (allowForeignQuotes ? 0.35 : 0.1)) return true;
+  const uzOnlyMatches = (prose.match(/\b(uchun|bilan|bo‘lib|qilib|yechim|darslik|o‘quvchi|hisoblanadi)\b/giu) || []).length;
+  if (!allowForeignQuotes && uzOnlyMatches >= 2) return true;
+  return false;
+}
+
+async function rewriteToTargetLanguage(
+  ai: GoogleGenAI,
+  rawText: string,
+  targetLang: SupportedLang
+): Promise<string> {
+  const langName =
+    targetLang === 'uz'
+      ? 'pure literary Uzbek in Latin script (using proper o‘, g‘, sh, ch, ’, ZERO Cyrillic/Russian and ZERO English)'
+      : targetLang === 'en'
+      ? 'clear, natural English (ZERO Russian/Cyrillic and ZERO Uzbek)'
+      : 'pure, natural Russian (Cyrillic script, ZERO English prose and ZERO Uzbek)';
+
+  const prompt = `Rewrite and translate the entire assistant response below into ${langName}.
+Preserve all Markdown formatting, numbers, LaTeX math formulas ($...$, $$...$$), code blocks, and if a <quiz_json>...</quiz_json> block exists at the end, translate all "question", "options", and "explanation" strings inside it into ${langName} while keeping valid JSON!
+Do NOT add any greeting like "Hello" or "Привет" or "Salom". Output ONLY the translated response:
+
+${rawText}`;
+
+  const fastModels = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
+  for (const m of fastModels) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: m,
+        contents: prompt,
+        config: {
+          temperature: 0.15,
+          abortSignal: AbortSignal.timeout(5500),
+        },
+      });
+      const out = (resp.text || '').trim();
+      if (out.length > 10) return out;
+    } catch {
+      continue;
+    }
+  }
+  return rawText;
 }
 
 async function generateStreamWithAutoModel(
@@ -671,7 +791,8 @@ async function generateStreamWithAutoModel(
   grade: number,
   userMessageForGreetingFilter: string,
   extraSystemContext?: string,
-  onChunk?: (deltaText: string, fullSoFar: string) => void
+  onChunk?: (deltaText: string, fullSoFar: string) => void,
+  allowForeignQuotes = false
 ): Promise<string> {
   const baseInstruction =
     lang === 'uz'
@@ -685,11 +806,11 @@ async function generateStreamWithAutoModel(
 
   let lastError: any = null;
   for (const modelName of getOrderedActiveModels()) {
-    // Быстрый таймаут 2.4 сек для Gemini 4 (если 503/перегрузка — мгновенный переход на рабочий алиас) и 6.5 сек для остальных
-    const firstTokenTimeoutMs = modelName.startsWith('gemini-4-') ? 2400 : 6500;
+    const firstTokenTimeoutMs = modelName.startsWith('gemini-4-') ? 1700 : 6500;
     const firstTokenCtrl = new AbortController();
     const firstTokenTimer = setTimeout(() => firstTokenCtrl.abort(), firstTokenTimeoutMs);
     let gotFirstToken = false;
+    let fullText = '';
 
     try {
       const stream = await ai.models.generateContentStream({
@@ -702,7 +823,6 @@ async function generateStreamWithAutoModel(
         },
       });
 
-      let fullText = '';
       for await (const chunk of stream) {
         const piece = chunk.text || '';
         if (piece) {
@@ -717,8 +837,15 @@ async function generateStreamWithAutoModel(
       }
       clearTimeout(firstTokenTimer);
 
-      const finalCleaned = stripFillerGreeting(fullText.trim(), userMessageForGreetingFilter);
+      let finalCleaned = stripFillerGreeting(fullText.trim(), userMessageForGreetingFilter);
       if (finalCleaned) {
+        if (needsLanguageRewrite(finalCleaned, lang, allowForeignQuotes)) {
+          finalCleaned = stripFillerGreeting(
+            await rewriteToTargetLanguage(ai, finalCleaned, lang),
+            userMessageForGreetingFilter
+          );
+          onChunk?.('', finalCleaned);
+        }
         return finalCleaned;
       }
     } catch (err: any) {
@@ -728,30 +855,39 @@ async function generateStreamWithAutoModel(
       if (isRetryableModelError(err)) {
         continue;
       }
-      throw err;
+      throw new Error(localizeAiError(err, lang));
     }
   }
 
-  const lastMsg = String(lastError?.message || '');
-  if (/abort|timeout|fetch failed|ENOTFOUND/i.test(lastMsg)) {
-    throw new Error(
-      lang === 'uz'
-        ? 'Internet sekinligi sababli AI bilan aloqa uzildi. «Qayta urinish» tugmasini bosing.'
-        : lang === 'en'
-        ? 'Connection timed out due to slow network. Please click "Retry".'
-        : 'Соединение с ИИ прервалось из-за медленной сети. Нажмите «Повторить».'
-    );
+  // Надёжный резервный вызов БЕЗ SSE-стриминга (100% защита от ошибки SDK «Incomplete JSON segment at the end»)
+  for (const fallbackModel of ['gemini-flash-lite-latest', 'gemini-flash-latest']) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: fallbackModel,
+        contents,
+        config: {
+          systemInstruction: fullSystemInstruction,
+          temperature,
+          abortSignal: AbortSignal.timeout(9000),
+        },
+      });
+      let finalCleaned = stripFillerGreeting((resp.text || '').trim(), userMessageForGreetingFilter);
+      if (finalCleaned) {
+        if (needsLanguageRewrite(finalCleaned, lang, allowForeignQuotes)) {
+          finalCleaned = stripFillerGreeting(
+            await rewriteToTargetLanguage(ai, finalCleaned, lang),
+            userMessageForGreetingFilter
+          );
+        }
+        onChunk?.(finalCleaned, finalCleaned);
+        return finalCleaned;
+      }
+    } catch (err: any) {
+      lastError = err;
+    }
   }
-  throw (
-    lastError ||
-    new Error(
-      lang === 'uz'
-        ? 'AI javobini olib bo‘lmadi.'
-        : lang === 'en'
-        ? 'Could not get a response from AI.'
-        : 'Не удалось получить ответ от ИИ.'
-    )
-  );
+
+  throw new Error(localizeAiError(lastError, lang));
 }
 
 export type CropAiMode =
@@ -840,6 +976,7 @@ function buildCropContents(params: {
           : 'Поясни подробнее.');
   }
 
+  const langLock = buildFinalTurnLanguageLock(activeLang);
   const contents: any[] = [];
   if (params.previousConversation && params.previousConversation.length > 0) {
     contents.push({
@@ -864,11 +1001,11 @@ function buildCropContents(params: {
         parts: [{ text: msg.content }],
       });
     }
-    contents.push({ role: 'user', parts: [{ text: modePrompt }] });
+    contents.push({ role: 'user', parts: [{ text: `${modePrompt}${langLock}` }] });
   } else {
     contents.push({
       role: 'user',
-      parts: [{ inlineData: { mimeType, data } }, { text: modePrompt }],
+      parts: [{ inlineData: { mimeType, data } }, { text: `${modePrompt}${langLock}` }],
     });
   }
   return contents;
@@ -895,7 +1032,8 @@ export async function explainCroppedTask(
         const { cleanContent } = extractQuizFromResponse(fullSoFar, activeLang);
         onChunk(delta, cleanContent);
       }
-    }
+    },
+    params.mode === 'translate_uz_ru'
   );
   const { cleanContent, quiz } = extractQuizFromResponse(rawText, activeLang);
   return { answer: cleanContent, quiz };
@@ -1016,11 +1154,12 @@ export async function runUniversalChat(
       : 'Внимательно проверь и разбери ВСЕ задания на фото сверху вниз (начиная с самого первого упражнения и рисунка!) подробно, без пропусков и без приветствий на русском языке.';
 
   currentParts.push({
-    text: cleanMsg || defaultPhotoPrompt,
+    text: `${cleanMsg || defaultPhotoPrompt}${buildFinalTurnLanguageLock(activeLang)}`,
   });
 
   contents.push({ role: 'user', parts: currentParts });
 
+  const allowForeignQuotes = activeMode === 'uzbek_tutor' || activeMode === 'code_python';
   const rawText = await generateStreamWithAutoModel(
     ai,
     contents,
@@ -1034,7 +1173,8 @@ export async function runUniversalChat(
         const { cleanContent } = extractQuizFromResponse(fullSoFar, activeLang);
         onChunk(delta, cleanContent);
       }
-    }
+    },
+    allowForeignQuotes
   );
 
   const { cleanContent, quiz } = extractQuizFromResponse(rawText, activeLang);
@@ -1273,9 +1413,11 @@ STRICT RULES:
         : `Поделись с учеником ${activeGrade} класса (без слова привет!) 1 свежей мыслью: ${randomAngle}.`;
   }
 
+  userPrompt += buildFinalTurnLanguageLock(activeLang);
+
   try {
-    const ai = getClient();
     for (const modelName of getOrderedActiveModels()) {
+      const timeoutMs = modelName.startsWith('gemini-4-') ? 2400 : 5500;
       try {
         const response = await ai.models.generateContent({
           model: modelName,
@@ -1283,8 +1425,8 @@ STRICT RULES:
           config: {
             systemInstruction: systemPrompt,
             temperature: cleanQuestion ? 0.35 : 0.92,
-            maxOutputTokens: 200,
-            abortSignal: AbortSignal.timeout(5500),
+            maxOutputTokens: 240,
+            abortSignal: AbortSignal.timeout(timeoutMs),
           },
         });
         let text = String(response.text || '')
@@ -1292,6 +1434,12 @@ STRICT RULES:
           .replace(/\s+/g, ' ')
           .trim();
         text = stripFillerGreeting(text, cleanQuestion);
+        if (text && needsLanguageRewrite(text, activeLang, false)) {
+          text = stripFillerGreeting(
+            (await rewriteToTargetLanguage(ai, text, activeLang)).replace(/\s+/g, ' ').trim(),
+            cleanQuestion
+          );
+        }
         if (activeLang === 'uz' && text) {
           text = text.replace(/([oOgG])['`´ʻʼ]/g, '$1‘');
         }

@@ -1,5 +1,91 @@
 export type Lang = 'ru' | 'uz' | 'en';
 
+export const SUBJECT_NAMES_EN: Record<string, string> = {
+  alphabet: 'Primer (Alphabet)',
+  alphabet_wb: 'Primer (Workbook)',
+  writing: 'Handwriting',
+  reading: 'Reading Literacy',
+  reading_wb: 'Reading (Workbook)',
+  math: 'Mathematics',
+  math_wb: 'Mathematics (Workbook)',
+  algebra: 'Algebra',
+  geometry: 'Geometry',
+  physics: 'Physics',
+  physics_wb: 'Physics (Workbook)',
+  chemistry: 'Chemistry',
+  chemistry_wb: 'Chemistry (Workbook)',
+  biology: 'Biology',
+  biology_wb: 'Biology (Workbook)',
+  science: 'Natural Science',
+  science_wb: 'Natural Science (Workbook)',
+  informatics: 'Computer Science & IT',
+  informatics_wb: 'Computer Science (Workbook)',
+  english: 'English Language',
+  english_wb: 'English (Workbook)',
+  russian: 'Russian Language',
+  uzbek_lang: 'Uzbek Language',
+  uzbek_lit: 'Uzbek Literature',
+  literature: 'Literature',
+  history: 'History',
+  world_history: 'World History',
+  uz_history: 'History of Uzbekistan',
+  geography: 'Geography',
+  law: 'State & Law Fundamentals',
+  drawing: 'Technical Drawing',
+  technology: 'Technology',
+  tarbiya: 'Ethics & Upbringing',
+  tarbiya_wb: 'Upbringing (Workbook)',
+  music: 'Music',
+  art: 'Fine Arts',
+  astronomy: 'Astronomy',
+  business: 'Entrepreneurship',
+  defense: 'Pre-Service Training',
+  pe: 'Physical Education',
+};
+
+export function getLocalizedSubjectName(
+  book: {
+    subjectKey?: string;
+    subjectName?: string;
+    subjectNameRu?: string;
+    subjectNameUz?: string;
+  },
+  lang: Lang
+): string {
+  if (lang === 'uz') {
+    return book.subjectNameUz || book.subjectName || book.subjectNameRu || '';
+  }
+  if (lang === 'en') {
+    return (
+      (book.subjectKey && SUBJECT_NAMES_EN[book.subjectKey]) ||
+      book.subjectName ||
+      book.subjectNameUz ||
+      book.subjectNameRu ||
+      ''
+    );
+  }
+  return book.subjectNameRu || book.subjectName || book.subjectNameUz || '';
+}
+
+export function sanitizeClientAiError(rawMsg: string | undefined, lang: Lang): string {
+  const msg = String(rawMsg || '').trim();
+  const isRawTechError =
+    !msg ||
+    /Incomplete JSON|Failed to fetch|NetworkError|Load failed|SyntaxError|JSON|GoogleGenAI|API_KEY|abort|timeout/i.test(
+      msg
+    ) ||
+    (lang === 'ru' && !/[А-Яа-яЁё]/.test(msg)) ||
+    (lang === 'en' && /[А-Яа-яЁё]/.test(msg));
+
+  if (!isRawTechError) return msg;
+
+  return lang === 'uz'
+    ? 'Aloqa vaqtincha uzildi. «Qayta urinish» tugmasini bosing.'
+    : lang === 'en'
+    ? 'Connection interrupted. Please click "Retry".'
+    : 'Временная заминка соединения. Нажмите «Повторить».';
+}
+
 export const UI_TEXT = {
   ru: {
     portalTitle: 'Sinfdosh',

@@ -125,7 +125,25 @@ export function App() {
     }
 
     // 1 быстрый запрос /api/bootstrap вместо 3 последовательных запросов!
-    fetch('/api/bootstrap')
+    let bootUrl = '/api/bootstrap';
+    try {
+      const cachedRaw = localStorage.getItem('sinf8_user_cache');
+      const savedLang = localStorage.getItem('sinf8_lang') || 'ru';
+      const savedGrade = localStorage.getItem('sinf8_grade') || '8';
+      const qs = new URLSearchParams({ lang: savedLang, grade: savedGrade });
+      if (cachedRaw) {
+        const parsedUser = JSON.parse(cachedRaw);
+        qs.set('restoreGuest', '1');
+        if (parsedUser?.role) qs.set('role', parsedUser.role);
+        if (parsedUser?.preferredLang) qs.set('lang', parsedUser.preferredLang);
+        if (parsedUser?.grade) qs.set('grade', String(parsedUser.grade));
+      }
+      bootUrl = `/api/bootstrap?${qs.toString()}`;
+    } catch {
+      // ignore
+    }
+
+    fetch(bootUrl)
       .then((r) => r.json())
       .then((data) => {
         if (data.googleClientId) setGoogleClientId(data.googleClientId);
@@ -139,10 +157,23 @@ export function App() {
         }
         if (data.books) setBooks(data.books);
         if (data.user) {
-          setUser(data.user);
-          localStorage.setItem('sinf8_user_cache', JSON.stringify(data.user));
-          localStorage.setItem('sinf8_lang', data.user.preferredLang || 'ru');
-          localStorage.setItem('sinf8_grade', String(data.user.grade || 8));
+          const freshLocalLang = localStorage.getItem('sinf8_lang') as AppLang | null;
+          const mergedLang: AppLang =
+            freshLocalLang === 'ru' || freshLocalLang === 'uz' || freshLocalLang === 'en'
+              ? freshLocalLang
+              : data.user.preferredLang || 'ru';
+          const syncedUser = { ...data.user, preferredLang: mergedLang };
+          setUser(syncedUser);
+          localStorage.setItem('sinf8_user_cache', JSON.stringify(syncedUser));
+          localStorage.setItem('sinf8_lang', mergedLang);
+          localStorage.setItem('sinf8_grade', String(syncedUser.grade || 8));
+          if (mergedLang !== data.user.preferredLang) {
+            fetch('/api/auth/lang', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ preferredLang: mergedLang }),
+            }).catch(() => {});
+          }
         } else {
           setUser(null);
           localStorage.removeItem('sinf8_user_cache');

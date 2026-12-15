@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Book, Lesson, TashkentInfo, UserRole } from '../types';
-import { UI_TEXT } from '../i18n';
+import { UI_TEXT, getLocalizedSubjectName } from '../i18n';
 import { Mascot } from './Mascot';
 import {
   CheckCircle2,
@@ -77,15 +77,15 @@ export const ScheduleView: React.FC<Props> = ({
   onDeleteLesson,
 }) => {
   const t = UI_TEXT[preferredLang];
-  const bookLabel = (b: Book) =>
-    preferredLang === 'uz'
-      ? b.subjectNameUz || b.subjectName
-      : b.subjectNameRu || b.subjectName;
+  const bookLabel = (b: Book) => getLocalizedSubjectName(b, preferredLang);
+  const trackLang: 'ru' | 'uz' = preferredLang === 'uz' ? 'uz' : 'ru';
 
   const gradeBooks = books.filter((b) => b.grade === activeGrade);
   const langBooks = gradeBooks.filter((b) =>
     preferredLang === 'uz'
       ? b.language === 'uz'
+      : preferredLang === 'en'
+      ? true
       : b.language === 'ru' || b.subjectKey === 'uzbek_lang' || b.subjectKey === 'uzbek_lit'
   );
 
@@ -130,35 +130,35 @@ export const ScheduleView: React.FC<Props> = ({
     if (lesson.subjectKey === 'english' || lesson.subjectKey === 'english_wb') {
       return gradeBooks.filter(
         (b) =>
-          b.language === preferredLang &&
+          b.language === trackLang &&
           (b.subjectKey === 'english' || b.subjectKey === 'english_wb')
       );
     }
     if (lesson.subjectKey === 'algebra' || lesson.subjectKey === 'geometry') {
       return gradeBooks.filter(
         (b) =>
-          b.language === preferredLang &&
+          b.language === trackLang &&
           (b.subjectKey === 'algebra' || b.subjectKey === 'geometry')
       );
     }
     if (lesson.subjectKey === 'math' || lesson.subjectKey === 'math_wb') {
       return gradeBooks.filter(
         (b) =>
-          b.language === preferredLang &&
+          b.language === trackLang &&
           (b.subjectKey === 'math' || b.subjectKey === 'math_wb')
       );
     }
     if (lesson.subjectKey === 'russian' || lesson.subjectKey === 'literature') {
       return gradeBooks.filter(
         (b) =>
-          b.language === preferredLang &&
+          b.language === trackLang &&
           (b.subjectKey === 'russian' || b.subjectKey === 'literature')
       );
     }
     if (lesson.subjectKey === 'uz_history' || lesson.subjectKey === 'world_history') {
       return gradeBooks.filter(
         (b) =>
-          b.language === preferredLang &&
+          b.language === trackLang &&
           (b.subjectKey === 'uz_history' || b.subjectKey === 'world_history')
       );
     }
@@ -225,6 +225,12 @@ export const ScheduleView: React.FC<Props> = ({
         } else if (/^\d+-bet/i.test(currentText)) {
           setFormTasks(currentText.replace(/^\d+-bet/i, `${num}-bet`));
         }
+      } else if (preferredLang === 'en') {
+        if (!currentText.trim()) {
+          setFormTasks(`Page ${num}, Ex. `);
+        } else if (/^Page\s*\d+/i.test(currentText)) {
+          setFormTasks(currentText.replace(/^Page\s*\d+/i, `Page ${num}`));
+        }
       } else {
         if (!currentText.trim()) {
           setFormTasks(`Стр. ${num}, № `);
@@ -248,7 +254,13 @@ export const ScheduleView: React.FC<Props> = ({
         endTime: formEndTime,
         subjectName:
           formSubjectName.trim() ||
-          (selectedBook ? bookLabel(selectedBook) : preferredLang === 'uz' ? 'Dars' : 'Урок'),
+          (selectedBook
+            ? bookLabel(selectedBook)
+            : preferredLang === 'uz'
+            ? 'Dars'
+            : preferredLang === 'en'
+            ? 'Lesson'
+            : 'Урок'),
         subjectKey: selectedBook ? selectedBook.subjectKey : formBookId === '' ? 'pe' : editingLesson?.subjectKey || 'algebra',
         bookId: selectedBook ? selectedBook.id : null,
         room: formRoom,

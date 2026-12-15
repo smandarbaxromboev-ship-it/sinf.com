@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AiTutorMode, ChatMessage, ChatSession } from '../types';
-import { UI_TEXT } from '../i18n';
+import { UI_TEXT, sanitizeClientAiError } from '../i18n';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { QuizWidget } from './QuizWidget';
 import { Mascot } from './Mascot';
@@ -90,6 +90,10 @@ export const UniversalAiChat: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
+    setUiNotice(null);
+  }, [lang]);
+
+  useEffect(() => {
     if (!loading) return;
     setAiSeconds(0);
     const id = window.setInterval(() => setAiSeconds((s) => s + 1), 1000);
@@ -153,7 +157,12 @@ export const UniversalAiChat: React.FC<Props> = ({
       setMessages([]);
     }
 
-    const fallbackPhotoText = lang === 'uz' ? '📷 Daftar rasmi' : '📷 Фото тетради';
+    const fallbackPhotoText =
+      lang === 'uz'
+        ? '📷 Daftar rasmi'
+        : lang === 'en'
+        ? '📷 Notebook photo'
+        : '📷 Фото тетради';
     const tempUserId = `user-${Date.now()}`;
     const streamMsgId = `stream-${Date.now() + 1}`;
 
@@ -203,14 +212,14 @@ export const UniversalAiChat: React.FC<Props> = ({
       });
 
       if (!res.ok) {
-        let errText = lang === 'uz' ? 'AI serverida xatolik yuz berdi' : 'Ошибка сервера ИИ';
+        let errText = '';
         try {
           const data = await res.json();
           if (data?.error) errText = data.error;
         } catch {
           // ignore
         }
-        throw new Error(errText);
+        throw new Error(sanitizeClientAiError(errText, lang));
       }
 
       if (!res.body) {
@@ -276,7 +285,7 @@ export const UniversalAiChat: React.FC<Props> = ({
               prev.map((m) => (m.id === streamMsgId ? evt.assistantMessage : m))
             );
           } else if (evt.type === 'error') {
-            throw new Error(evt.error || (lang === 'uz' ? 'AI xatoligi' : 'Ошибка ИИ'));
+            throw new Error(sanitizeClientAiError(evt.error, lang));
           }
         }
       }
@@ -287,12 +296,7 @@ export const UniversalAiChat: React.FC<Props> = ({
           m.id === streamMsgId
             ? {
                 ...m,
-                content: `⚠️ ${
-                  err?.message ||
-                  (lang === 'uz'
-                    ? 'Aloqa uzildi. Qayta urinib ko‘ring.'
-                    : 'Соединение прервалось. Нажмите «Повторить».')
-                }`,
+                content: `⚠️ ${sanitizeClientAiError(err?.message, lang)}`,
               }
             : m
         )
@@ -442,6 +446,8 @@ export const UniversalAiChat: React.FC<Props> = ({
       setUiNotice(
         lang === 'uz'
           ? 'Ovozli kiritish faqat Chrome yoki Edge brauzerida ishlaydi.'
+          : lang === 'en'
+          ? 'Voice input is supported in Google Chrome and Microsoft Edge.'
           : 'Голосовой ввод поддерживается в браузерах Google Chrome и Microsoft Edge.'
       );
       return;
@@ -456,7 +462,7 @@ export const UniversalAiChat: React.FC<Props> = ({
     try {
       setUiNotice(null);
       const rec = new SpeechRec();
-      rec.lang = lang === 'uz' ? 'uz-UZ' : 'ru-RU';
+      rec.lang = lang === 'uz' ? 'uz-UZ' : lang === 'en' ? 'en-US' : 'ru-RU';
       rec.interimResults = false;
       rec.onresult = (event: any) => {
         const transcript = event.results?.[0]?.[0]?.transcript || '';
@@ -471,6 +477,8 @@ export const UniversalAiChat: React.FC<Props> = ({
           setUiNotice(
             lang === 'uz'
               ? 'Mikrofonga ruxsat berilmadi. Brauzerda mikrofon ruxsatini yoqing.'
+              : lang === 'en'
+              ? 'Microphone access denied. Please allow microphone access in your browser.'
               : 'Доступ к микрофону закрыт. Разрешите доступ к микрофону в адресной строке браузера.'
           );
         }
@@ -507,6 +515,8 @@ export const UniversalAiChat: React.FC<Props> = ({
       setUiNotice(
         lang === 'uz'
           ? 'Ushbu brauzerda ovozli o‘qish mavjud emas.'
+          : lang === 'en'
+          ? 'Text-to-speech is not supported in this browser.'
           : 'Озвучка не поддерживается этим браузером.'
       );
       return;
@@ -525,12 +535,8 @@ export const UniversalAiChat: React.FC<Props> = ({
       .trim();
     const utter = new SpeechSynthesisUtterance(cleanSpeech.slice(0, 1800));
     const voices = window.speechSynthesis.getVoices();
-    const preferredVoice =
-      voices.find((v) =>
-        v.lang.toLowerCase().startsWith(lang === 'uz' ? 'uz' : lang === 'en' ? 'en' : 'ru')
-      ) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('ru')) ||
-      voices[0];
+    const targetPrefix = lang === 'uz' ? 'uz' : lang === 'en' ? 'en' : 'ru';
+    const preferredVoice = voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix));
     if (preferredVoice) {
       utter.voice = preferredVoice;
       utter.lang = preferredVoice.lang;
@@ -959,10 +965,14 @@ export const UniversalAiChat: React.FC<Props> = ({
                 <span>
                   {aiStage === 'scan'
                     ? lang === 'uz'
-                      ? '1/2 • Topshiriqlar yuqoridan pastgacha o‘qilmoqda...'
-                      : 'Шаг 1/2 • Считывание всех заданий сверху вниз...'
+                      ? '1/2 • Topshiriqlar va yangi ma’lumotlar tekshirilmoqda...'
+                      : lang === 'en'
+                      ? 'Step 1/2 • Analyzing your question & live 2026 facts...'
+                      : 'Шаг 1/2 • Анализ вопроса и проверка актуальных фактов...'
                     : lang === 'uz'
-                    ? '2/2 • Jonli qadamma-qadam yechilmoqda...'
+                    ? '2/2 • Jonli qadamma-qadam javob yozilmoqda...'
+                    : lang === 'en'
+                    ? 'Step 2/2 • Writing live step-by-step response...'
                     : 'Шаг 2/2 • Живое пошаговое решение в реальном времени...'}
                 </span>
                 <span className="tabular-nums text-[11px] text-indigo-600 dark:text-indigo-300">
@@ -974,7 +984,7 @@ export const UniversalAiChat: React.FC<Props> = ({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
                 >
                   <Square className="w-3 h-3" />
-                  <span>{lang === 'uz' ? 'To‘xtatish' : 'Стоп'}</span>
+                  <span>{t.stopSpeakBtnLabel}</span>
                 </button>
               </div>
             </div>

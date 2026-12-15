@@ -149,6 +149,7 @@ export const Mascot: React.FC<Props> = ({
   const [askOpen, setAskOpen] = useState(false);
   const [question, setQuestion] = useState('');
   const [speaking, setSpeaking] = useState(false);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
   const clickCounterRef = useRef(0);
 
   const fetchGeminiPhrase = useCallback(
@@ -258,158 +259,475 @@ export const Mascot: React.FC<Props> = ({
 
   const effectiveMood: MascotMood = loading ? 'thinking' : aiMood || mood;
   const activeText = aiText || bubbleText;
-  const bodyGradId = `${uidRef.current}-body`;
-  const bellyGradId = `${uidRef.current}-belly`;
-  const goldGradId = `${uidRef.current}-gold`;
+  const idPrefix = uidRef.current;
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!interactive) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({
+      rx: Math.max(-15, Math.min(15, -ny * 26)),
+      ry: Math.max(-18, Math.min(18, nx * 30)),
+    });
+  };
+
+  const handlePointerLeave = () => {
+    if (tilt.rx !== 0 || tilt.ry !== 0) {
+      setTilt({ rx: 0, ry: 0 });
+    }
+  };
+
+  const hasCustomTilt = tilt.rx !== 0 || tilt.ry !== 0;
+  const pupilOffsetX = effectiveMood === 'thinking' ? 2.8 : tilt.ry * 0.14;
+  const pupilOffsetY = effectiveMood === 'thinking' ? -3.2 : -tilt.rx * 0.14;
 
   return (
     <div className={`inline-flex items-start sm:items-center gap-3 select-none max-w-full ${className}`}>
-      <button
-        type="button"
-        onClick={handleMascotClick}
-        aria-label="Mascot Dono AI"
-        title={lang === 'uz' ? 'Yangi AI fikr uchun Dononi bosing!' : 'Нажмите на Доно для новой мысли от ИИ!'}
-        style={{ width: size, height: size }}
-        className={`relative shrink-0 transition-transform duration-300 ${
-          interactive ? 'cursor-pointer hover:scale-105 active:scale-95' : 'cursor-default'
-        } ${bouncing ? '-translate-y-1.5 scale-110' : 'mascot-float'}`}
-      >
-        <svg
-          viewBox="0 0 120 120"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="w-full h-full drop-shadow-md overflow-visible"
+      <div className="mascot-3d-stage shrink-0" style={{ width: size, height: size }}>
+        <button
+          type="button"
+          onClick={handleMascotClick}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={handlePointerLeave}
+          aria-label="3D Mascot Dono AI"
+          title={
+            lang === 'uz'
+              ? 'Yangi AI fikr yoki topishmoq uchun 3D Dononi bosing!'
+              : lang === 'en'
+              ? 'Tap 3D Dono for a fresh AI fact or riddle!'
+              : 'Нажмите на 3D-совёнка Доно для новой мысли или загадки!'
+          }
+          style={{
+            width: size,
+            height: size,
+            transform: bouncing
+              ? 'translateY(-7px) scale(1.11) rotateX(6deg)'
+              : hasCustomTilt
+              ? `rotateX(${tilt.rx.toFixed(1)}deg) rotateY(${tilt.ry.toFixed(1)}deg) scale(1.06)`
+              : undefined,
+          }}
+          className={`relative w-full h-full transition-transform duration-200 ease-out ${
+            interactive ? 'cursor-pointer active:scale-95' : 'cursor-default'
+          } ${!bouncing && !hasCustomTilt ? 'mascot-float' : ''}`}
         >
-          <defs>
-            <linearGradient id={bodyGradId} x1="20" y1="22" x2="100" y2="108" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#6366F1" />
-              <stop offset="55%" stopColor="#4F46E5" />
-              <stop offset="100%" stopColor="#7C3AED" />
-            </linearGradient>
-            <linearGradient id={bellyGradId} x1="36" y1="54" x2="84" y2="102" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#EEF2FF" />
-              <stop offset="100%" stopColor="#E0E7FF" />
-            </linearGradient>
-            <linearGradient id={goldGradId} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#FDE047" />
-              <stop offset="100%" stopColor="#F59E0B" />
-            </linearGradient>
-          </defs>
+          <svg
+            viewBox="0 0 160 160"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="w-full h-full overflow-visible"
+            style={{ filter: 'drop-shadow(0 8px 14px rgba(30, 27, 75, 0.34))' }}
+          >
+            <defs>
+              {/* 3D контактная тень под лапками */}
+              <radialGradient id={`${idPrefix}-ground`} cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#0F172A" stopOpacity="0.55" />
+                <stop offset="65%" stopColor="#1E1B4B" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0" />
+              </radialGradient>
 
-          {(effectiveMood === 'thinking' || effectiveMood === 'celebrate') && (
+              {/* 3D золотое свечение вокруг маскота */}
+              <radialGradient id={`${idPrefix}-aura`} cx="50%" cy="48%" r="50%">
+                <stop offset="0%" stopColor="#FDE047" stopOpacity="0.48" />
+                <stop offset="55%" stopColor="#818CF8" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="#6366F1" stopOpacity="0" />
+              </radialGradient>
+
+              {/* 3D сферический корпус совёнка (трёхточечный студийный свет) */}
+              <radialGradient
+                id={`${idPrefix}-body3d`}
+                cx="36%"
+                cy="26%"
+                r="72%"
+                fx="32%"
+                fy="22%"
+              >
+                <stop offset="0%" stopColor="#C7D2FE" />
+                <stop offset="18%" stopColor="#818CF8" />
+                <stop offset="52%" stopColor="#4F46E5" />
+                <stop offset="82%" stopColor="#312E81" />
+                <stop offset="100%" stopColor="#1E1B4B" />
+              </radialGradient>
+
+              {/* 3D контровой неоновый свет справа-снизу (Rim Light) */}
+              <linearGradient id={`${idPrefix}-rim`} x1="28" y1="36" x2="134" y2="136" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#E0E7FF" stopOpacity="0.55" />
+                <stop offset="45%" stopColor="#6366F1" stopOpacity="0" />
+                <stop offset="82%" stopColor="#38BDF8" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#C084FC" stopOpacity="0.7" />
+              </linearGradient>
+
+              {/* 3D объёмные крылья */}
+              <radialGradient id={`${idPrefix}-wingL`} cx="35%" cy="25%" r="78%">
+                <stop offset="0%" stopColor="#A5B4FC" />
+                <stop offset="48%" stopColor="#4F46E5" />
+                <stop offset="100%" stopColor="#1E1B4B" />
+              </radialGradient>
+              <radialGradient id={`${idPrefix}-wingR`} cx="65%" cy="25%" r="78%">
+                <stop offset="0%" stopColor="#818CF8" />
+                <stop offset="52%" stopColor="#4338CA" />
+                <stop offset="100%" stopColor="#17153B" />
+              </radialGradient>
+
+              {/* 3D плюшевое светлое брюшко */}
+              <radialGradient id={`${idPrefix}-belly3d`} cx="42%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="55%" stopColor="#EEF2FF" />
+                <stop offset="85%" stopColor="#C7D2FE" />
+                <stop offset="100%" stopColor="#A5B4FC" />
+              </radialGradient>
+
+              {/* 3D лицевые диски вокруг глаз */}
+              <radialGradient id={`${idPrefix}-disc`} cx="42%" cy="32%" r="70%">
+                <stop offset="0%" stopColor="#FFFFFF" />
+                <stop offset="68%" stopColor="#F1F5F9" />
+                <stop offset="100%" stopColor="#CBD5E1" />
+              </radialGradient>
+
+              {/* 3D глубокая стеклянная радужка глаз */}
+              <radialGradient id={`${idPrefix}-iris`} cx="38%" cy="72%" r="68%">
+                <stop offset="0%" stopColor="#38BDF8" />
+                <stop offset="38%" stopColor="#4F46E5" />
+                <stop offset="75%" stopColor="#1E1B4B" />
+                <stop offset="100%" stopColor="#090D16" />
+              </radialGradient>
+
+              {/* 3D румянец на щёчках */}
+              <radialGradient id={`${idPrefix}-blush`} cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#FB7185" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#FB7185" stopOpacity="0" />
+              </radialGradient>
+
+              {/* 3D золотой клюв и лапки */}
+              <radialGradient id={`${idPrefix}-gold3d`} cx="36%" cy="24%" r="75%">
+                <stop offset="0%" stopColor="#FEF9C3" />
+                <stop offset="32%" stopColor="#FACC15" />
+                <stop offset="72%" stopColor="#F59E0B" />
+                <stop offset="100%" stopColor="#B45309" />
+              </radialGradient>
+
+              {/* 3D академическая шапочка магистра */}
+              <linearGradient id={`${idPrefix}-capTop`} x1="34" y1="10" x2="126" y2="38" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#4338CA" />
+                <stop offset="48%" stopColor="#1E1B4B" />
+                <stop offset="100%" stopColor="#0F172A" />
+              </linearGradient>
+              <linearGradient id={`${idPrefix}-capBase`} x1="52" y1="24" x2="108" y2="46" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#4F46E5" />
+                <stop offset="50%" stopColor="#312E81" />
+                <stop offset="100%" stopColor="#17153B" />
+              </linearGradient>
+
+              {/* Блик на стеклянных линзах очков */}
+              <linearGradient id={`${idPrefix}-lens`} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.52" />
+                <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.08" />
+                <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.18" />
+              </linearGradient>
+            </defs>
+
+            {/* Мягкое 3D-свечение позади Доно */}
             <circle
-              cx="60"
-              cy="64"
-              r="48"
-              fill={`url(#${goldGradId})`}
-              opacity="0.22"
-              className="animate-pulse"
+              cx="80"
+              cy="82"
+              r={effectiveMood === 'thinking' || effectiveMood === 'celebrate' ? 68 : 58}
+              fill={`url(#${idPrefix}-aura)`}
+              className={effectiveMood === 'thinking' || effectiveMood === 'celebrate' ? 'animate-pulse' : ''}
             />
-          )}
 
-          <ellipse cx="45" cy="105" rx="9" ry="5" fill="#F59E0B" />
-          <ellipse cx="75" cy="105" rx="9" ry="5" fill="#F59E0B" />
+            {/* Реалистичная 3D тень на поверхности */}
+            <ellipse
+              cx="80"
+              cy="148"
+              rx="42"
+              ry="8.5"
+              fill={`url(#${idPrefix}-ground)`}
+              className="mascot-ground-shadow"
+            />
 
-          <path
-            d="M25 60C14 63 11 77 19 86C24 91 31 89 33 82L34 64C32 61 29 59 25 60Z"
-            fill="#4338CA"
-            className={effectiveMood === 'wave' || effectiveMood === 'celebrate' ? 'mascot-wing-wave' : ''}
-          />
+            {/* 3D объёмные ушки-перья (задний и передний скос) */}
+            <g>
+              <path d="M44 48L30 24C29 22 32 20 35 21L58 35Z" fill="#312E81" />
+              <path d="M43 45L33 25L51 35Z" fill="#818CF8" opacity="0.78" />
 
-          <path
-            d="M95 60C106 63 109 77 101 86C96 91 89 89 87 82L86 64C88 61 91 59 95 60Z"
-            fill="#4338CA"
-          />
+              <path d="M116 48L130 24C131 22 128 20 125 21L102 35Z" fill="#1E1B4B" />
+              <path d="M117 45L127 25L109 35Z" fill="#6366F1" opacity="0.82" />
+            </g>
 
-          <rect x="25" y="30" width="70" height="75" rx="34" fill={`url(#${bodyGradId})`} />
-
-          <path d="M31 38L23 24L41 31Z" fill="#4F46E5" />
-          <path d="M89 38L97 24L79 31Z" fill="#4F46E5" />
-
-          <ellipse cx="60" cy="79" rx="23" ry="20" fill={`url(#${bellyGradId})`} />
-          <path
-            d="M49 75Q53 79 57 75M63 75Q67 79 71 75M54 84Q60 89 66 84"
-            stroke="#A5B4FC"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-
-          <circle cx="45" cy="54" r="14" fill="#FFFFFF" />
-          <circle cx="75" cy="54" r="14" fill="#FFFFFF" />
-
-          {effectiveMood === 'celebrate' ? (
-            <>
+            {/* 3D левое крыло (машет при приветствии и радости) */}
+            <g className={effectiveMood === 'wave' || effectiveMood === 'celebrate' ? 'mascot-wing-wave' : ''}>
               <path
-                d="M38 55C40 49 50 49 52 55"
-                stroke="#1E1B4B"
-                strokeWidth="3.2"
+                d="M35 76C18 79 12 98 22 113C28 122 39 120 43 109L45 83C43 78 39 75 35 76Z"
+                fill={`url(#${idPrefix}-wingL)`}
+              />
+              <path
+                d="M23 94C27 98 33 99 39 96M24 104C29 107 35 107 40 104"
+                stroke="#A5B4FC"
+                strokeOpacity="0.45"
+                strokeWidth="2"
                 strokeLinecap="round"
               />
               <path
-                d="M68 55C70 49 80 49 82 55"
-                stroke="#1E1B4B"
-                strokeWidth="3.2"
+                d="M34 78C22 81 17 94 21 105"
+                stroke="#E0E7FF"
+                strokeOpacity="0.55"
+                strokeWidth="2"
                 strokeLinecap="round"
               />
-            </>
-          ) : (
-            <g className="mascot-blink">
-              <circle
-                cx={effectiveMood === 'thinking' ? 47 : 46}
-                cy={effectiveMood === 'thinking' ? 52 : 54}
-                r="7.5"
-                fill="#1E1B4B"
-              />
-              <circle
-                cx={effectiveMood === 'thinking' ? 77 : 76}
-                cy={effectiveMood === 'thinking' ? 52 : 54}
-                r="7.5"
-                fill="#1E1B4B"
-              />
-              <circle cx="49" cy="50" r="2.6" fill="#FFFFFF" />
-              <circle cx="79" cy="50" r="2.6" fill="#FFFFFF" />
-              <circle cx="43" cy="57" r="1.3" fill="#FFFFFF" />
-              <circle cx="73" cy="57" r="1.3" fill="#FFFFFF" />
             </g>
-          )}
 
-          {(effectiveMood === 'read' || effectiveMood === 'thinking') && (
-            <g stroke="#FBBF24" strokeWidth="2.4">
-              <circle cx="45" cy="54" r="15" fill="none" />
-              <circle cx="75" cy="54" r="15" fill="none" />
-              <path d="M59 53H61" strokeLinecap="round" />
-            </g>
-          )}
-
-          <ellipse cx="33" cy="64" rx="4.5" ry="2.5" fill="#FB7185" opacity="0.65" />
-          <ellipse cx="87" cy="64" rx="4.5" ry="2.5" fill="#FB7185" opacity="0.65" />
-
-          <path d="M55 60H65L60 68Z" fill={`url(#${goldGradId})`} />
-
-          <polygon points="60,8 92,20 60,31 28,20" fill="#1E1B4B" />
-          <path d="M42 24V31C42 34 50 37 60 37C70 37 78 34 78 31V24" fill="#312E81" />
-          <path d="M60 19L86 23V36" stroke="#FBBF24" strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="86" cy="38" r="3.2" fill="#FBBF24" />
-
-          {effectiveMood === 'read' && (
-            <g transform="translate(38, 84)">
+            {/* 3D правое крыло */}
+            <g>
               <path
-                d="M0 4Q11 0 22 5Q33 0 44 4V20Q33 16 22 21Q11 16 0 20Z"
-                fill="#FEF08A"
-                stroke="#CA8A04"
+                d="M125 76C142 79 148 98 138 113C132 122 121 120 117 109L115 83C117 78 121 75 125 76Z"
+                fill={`url(#${idPrefix}-wingR)`}
+              />
+              <path
+                d="M137 94C133 98 127 99 121 96M136 104C131 107 125 107 120 104"
+                stroke="#818CF8"
+                strokeOpacity="0.38"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </g>
+
+            {/* Главный сферический 3D-корпус совёнка */}
+            <path
+              d="M80 32C49 32 32 53 32 86C32 118 50 137 80 137C110 137 128 118 128 86C128 53 111 32 80 32Z"
+              fill={`url(#${idPrefix}-body3d)`}
+            />
+            {/* Контровой 3D Rim-контур */}
+            <path
+              d="M80 32C49 32 32 53 32 86C32 118 50 137 80 137C110 137 128 118 128 86C128 53 111 32 80 32Z"
+              fill={`url(#${idPrefix}-rim)`}
+            />
+            {/* Верхний глянцевый блик на голове */}
+            <ellipse
+              cx="63"
+              cy="44"
+              rx="18"
+              ry="7"
+              transform="rotate(-14 63 44)"
+              fill="#FFFFFF"
+              opacity="0.26"
+            />
+
+            {/* Внутренняя тень и выпуклое 3D-брюшко с пёрышками */}
+            <ellipse cx="80" cy="107" rx="32" ry="26" fill="#1E1B4B" opacity="0.28" />
+            <ellipse cx="80" cy="105" rx="30.5" ry="24.5" fill={`url(#${idPrefix}-belly3d)`} />
+            <path
+              d="M64 98Q70 104 76 98M84 98Q90 104 96 98M59 109Q65 115 71 109M74 110Q80 116 86 110M89 109Q95 115 101 109M69 120Q75 125 81 120M81 120Q87 125 93 120"
+              stroke="#818CF8"
+              strokeOpacity="0.65"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M64 96.8Q70 102.8 76 96.8M84 96.8Q90 102.8 96 96.8M74 108.8Q80 114.8 86 108.8"
+              stroke="#FFFFFF"
+              strokeOpacity="0.85"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+
+            {/* 3D лапки с отдельными объёмными пальчиками и бликами */}
+            <g>
+              <ellipse cx="61" cy="138" rx="13" ry="5.5" fill="#1E1B4B" opacity="0.35" />
+              <ellipse cx="54" cy="138" rx="5" ry="6.2" fill={`url(#${idPrefix}-gold3d)`} />
+              <ellipse cx="61" cy="139" rx="5.4" ry="6.8" fill={`url(#${idPrefix}-gold3d)`} />
+              <ellipse cx="68" cy="138" rx="5" ry="6.2" fill={`url(#${idPrefix}-gold3d)`} />
+              <circle cx="53" cy="135.5" r="1.4" fill="#FEF9C3" opacity="0.85" />
+              <circle cx="60" cy="136" r="1.5" fill="#FEF9C3" opacity="0.9" />
+              <circle cx="67" cy="135.5" r="1.4" fill="#FEF9C3" opacity="0.85" />
+
+              <ellipse cx="99" cy="138" rx="13" ry="5.5" fill="#1E1B4B" opacity="0.35" />
+              <ellipse cx="92" cy="138" rx="5" ry="6.2" fill={`url(#${idPrefix}-gold3d)`} />
+              <ellipse cx="99" cy="139" rx="5.4" ry="6.8" fill={`url(#${idPrefix}-gold3d)`} />
+              <ellipse cx="106" cy="138" rx="5" ry="6.2" fill={`url(#${idPrefix}-gold3d)`} />
+              <circle cx="91" cy="135.5" r="1.4" fill="#FEF9C3" opacity="0.85" />
+              <circle cx="98" cy="136" r="1.5" fill="#FEF9C3" opacity="0.9" />
+              <circle cx="105" cy="135.5" r="1.4" fill="#FEF9C3" opacity="0.85" />
+            </g>
+
+            {/* 3D лицевая маска совёнка (утопленная тень + выпуклые перламутровые диски) */}
+            <path
+              d="M60 51C47 51 39 60 39 72C39 84 48 93 61 93C70 93 76 89 80 83C84 89 90 93 99 93C112 93 121 84 121 72C121 60 113 51 100 51C91 51 84 55 80 61C76 55 69 51 60 51Z"
+              fill="#1E1B4B"
+              opacity="0.36"
+            />
+            <circle cx="61" cy="71" r="20" fill={`url(#${idPrefix}-disc)`} />
+            <circle cx="99" cy="71" r="20" fill={`url(#${idPrefix}-disc)`} />
+
+            {/* Мягкий 3D румянец */}
+            <ellipse cx="43" cy="85" rx="7.5" ry="4.5" fill={`url(#${idPrefix}-blush)`} />
+            <ellipse cx="117" cy="85" rx="7.5" ry="4.5" fill={`url(#${idPrefix}-blush)`} />
+
+            {/* 3D живые стеклянные глаза */}
+            {effectiveMood === 'celebrate' ? (
+              <g>
+                <path
+                  d="M50 72C53 63 69 63 72 72"
+                  stroke="#1E1B4B"
+                  strokeWidth="4.4"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M88 72C91 63 107 63 110 72"
+                  stroke="#1E1B4B"
+                  strokeWidth="4.4"
+                  strokeLinecap="round"
+                />
+              </g>
+            ) : (
+              <g className="mascot-blink">
+                {/* Глубокая радужка */}
+                <circle
+                  cx={61 + pupilOffsetX}
+                  cy={71 + pupilOffsetY}
+                  r="12.5"
+                  fill={`url(#${idPrefix}-iris)`}
+                />
+                <circle
+                  cx={99 + pupilOffsetX}
+                  cy={71 + pupilOffsetY}
+                  r="12.5"
+                  fill={`url(#${idPrefix}-iris)`}
+                />
+                {/* Бархатный зрачок */}
+                <circle cx={61 + pupilOffsetX} cy={71 + pupilOffsetY} r="6.8" fill="#090D16" />
+                <circle cx={99 + pupilOffsetX} cy={71 + pupilOffsetY} r="6.8" fill="#090D16" />
+                {/* Двойные студийные 3D-блики роговицы */}
+                <ellipse
+                  cx={65.2 + pupilOffsetX * 0.6}
+                  cy={65.8 + pupilOffsetY * 0.6}
+                  rx="4.2"
+                  ry="3.4"
+                  transform={`rotate(-22 ${65.2 + pupilOffsetX * 0.6} ${65.8 + pupilOffsetY * 0.6})`}
+                  fill="#FFFFFF"
+                />
+                <ellipse
+                  cx={103.2 + pupilOffsetX * 0.6}
+                  cy={65.8 + pupilOffsetY * 0.6}
+                  rx="4.2"
+                  ry="3.4"
+                  transform={`rotate(-22 ${103.2 + pupilOffsetX * 0.6} ${65.8 + pupilOffsetY * 0.6})`}
+                  fill="#FFFFFF"
+                />
+                <circle cx={56.5 + pupilOffsetX * 0.4} cy={75.8 + pupilOffsetY * 0.4} r="2" fill="#BAE6FD" opacity="0.9" />
+                <circle cx={94.5 + pupilOffsetX * 0.4} cy={75.8 + pupilOffsetY * 0.4} r="2" fill="#BAE6FD" opacity="0.9" />
+              </g>
+            )}
+
+            {/* Надбровные 3D-дуги для выразительности */}
+            <path
+              d="M44 56C51 51 64 52 73 58"
+              stroke="#312E81"
+              strokeWidth="3"
+              strokeLinecap="round"
+              opacity="0.85"
+            />
+            <path
+              d="M116 56C109 51 96 52 87 58"
+              stroke="#312E81"
+              strokeWidth="3"
+              strokeLinecap="round"
+              opacity="0.85"
+            />
+
+            {/* 3D золотые очки со стеклянными бликами в режимах чтения и размышления */}
+            {(effectiveMood === 'read' || effectiveMood === 'thinking') && (
+              <g>
+                <circle cx="61" cy="71" r="19.5" fill={`url(#${idPrefix}-lens)`} />
+                <circle cx="99" cy="71" r="19.5" fill={`url(#${idPrefix}-lens)`} />
+                <circle cx="61" cy="71" r="19.5" stroke={`url(#${idPrefix}-gold3d)`} strokeWidth="3.4" />
+                <circle cx="99" cy="71" r="19.5" stroke={`url(#${idPrefix}-gold3d)`} strokeWidth="3.4" />
+                <path
+                  d="M79.5 70C80 68.5 80 68.5 80.5 70"
+                  stroke="#F59E0B"
+                  strokeWidth="3.6"
+                  strokeLinecap="round"
+                />
+                <path d="M49 61L56 68" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="2.2" strokeLinecap="round" />
+                <path d="M87 61L94 68" stroke="#FFFFFF" strokeOpacity="0.65" strokeWidth="2.2" strokeLinecap="round" />
+              </g>
+            )}
+
+            {/* 3D скульптурный золотой клюв с тенью и верхним бликом */}
+            <path d="M72 81Q80 78 88 81L80 95Z" fill="#1E1B4B" opacity="0.3" transform="translate(0, 2.5)" />
+            <path
+              d="M72.5 79.5C75.5 76.5 84.5 76.5 87.5 79.5C89 81 84.5 91.5 80 92.5C75.5 91.5 71 81 72.5 79.5Z"
+              fill={`url(#${idPrefix}-gold3d)`}
+            />
+            <ellipse cx="78" cy="80.5" rx="3.4" ry="1.6" fill="#FEFCE8" opacity="0.9" />
+
+            {/* 3D академическая шапочка магистра (с толщиной граней и живой золотой кисточкой) */}
+            <g>
+              {/* Тень шапочки на лбу */}
+              <path d="M51 37C59 43 101 43 109 37C104 45 56 45 51 37Z" fill="#0F172A" opacity="0.45" />
+              {/* Тулья шапочки */}
+              <path
+                d="M54 27V36.5C54 41 65.5 44.5 80 44.5C94.5 44.5 106 41 106 36.5V27Z"
+                fill={`url(#${idPrefix}-capBase)`}
+              />
+              <path
+                d="M54 36.2C54 40.6 65.5 44 80 44C94.5 44 106 40.6 106 36.2"
+                stroke="#FBBF24"
+                strokeOpacity="0.7"
                 strokeWidth="1.8"
               />
-              <line x1="22" y1="5" x2="22" y2="21" stroke="#CA8A04" strokeWidth="1.8" />
+              {/* Толщина 3D-ромба конфедератки */}
+              <polygon points="34,22 80,37 126,22 126,25.5 80,40.5 34,25.5" fill="#090D16" />
+              {/* Верхняя площадка конфедератки */}
+              <polygon
+                points="80,8 126,22 80,37 34,22"
+                fill={`url(#${idPrefix}-capTop)`}
+                stroke="#6366F1"
+                strokeOpacity="0.45"
+                strokeWidth="1.2"
+              />
+              {/* 3D золотая пуговка и качающаяся шёлковая кисточка */}
+              <ellipse cx="80" cy="22" rx="4.6" ry="2.6" fill={`url(#${idPrefix}-gold3d)`} />
+              <path
+                d="M80 22C94 24 108 26.5 117 31"
+                stroke="#FACC15"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+              <g className="mascot-tassel-swing">
+                <line x1="117" y1="31" x2="117" y2="46" stroke="#F59E0B" strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx="117" cy="46" r="3.8" fill={`url(#${idPrefix}-gold3d)`} />
+                <path d="M114.5 48L113 54M117 48.5V55M119.5 48L121 54" stroke="#FBBF24" strokeWidth="1.8" strokeLinecap="round" />
+              </g>
             </g>
-          )}
 
-          <path
-            d="M102 20L104.5 25.5L110 28L104.5 30.5L102 36L99.5 30.5L94 28L99.5 25.5Z"
-            fill={`url(#${goldGradId})`}
-            className="animate-pulse"
-          />
-        </svg>
-      </button>
+            {/* 3D раскрытая светящаяся книга в режиме чтения */}
+            {effectiveMood === 'read' && (
+              <g transform="translate(50, 111)">
+                <path
+                  d="M0 8Q15 2 30 9Q45 2 60 8V27Q45 21 30 28Q15 21 0 27Z"
+                  fill="#B45309"
+                />
+                <path
+                  d="M2 5.5Q16 0 30 7Q44 0 58 5.5V23.5Q44 18 30 25Q16 18 2 23.5Z"
+                  fill="#FEF9C3"
+                  stroke="#F59E0B"
+                  strokeWidth="1.6"
+                />
+                <line x1="30" y1="7" x2="30" y2="25" stroke="#D97706" strokeWidth="2" />
+                <path d="M8 11H23M8 16H21M37 11H52M39 16H52" stroke="#94A3B8" strokeWidth="1.6" strokeLinecap="round" />
+              </g>
+            )}
+
+            {/* 3D искорка интеллекта */}
+            <path
+              d="M138 30L141.2 37.2L148.5 40.5L141.2 43.8L138 51L134.8 43.8L127.5 40.5L134.8 37.2Z"
+              fill={`url(#${idPrefix}-gold3d)`}
+              className="animate-pulse"
+            />
+          </svg>
+        </button>
+      </div>
 
       {showBubble && (activeText || loading) && (
         <div
@@ -430,7 +748,7 @@ export const Mascot: React.FC<Props> = ({
                 }`}
               >
                 <Sparkles className="w-3 h-3 inline shrink-0" />
-                {lang === 'uz' ? 'Dono AI:' : 'Доно AI:'}
+                {lang === 'ru' ? 'Доно AI:' : 'Dono AI:'}
               </span>
               {loading ? (
                 <span className="inline-flex items-center gap-1.5 opacity-85 italic">

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Book } from '../types';
-import { UI_TEXT } from '../i18n';
+import { UI_TEXT, getLocalizedSubjectName } from '../i18n';
 import { Mascot } from './Mascot';
 import {
   BookOpen,
@@ -70,10 +70,7 @@ export const BooksCatalog: React.FC<Props> = ({
     setLangFilter(preferredLang === 'en' ? 'all' : preferredLang);
   }, [preferredLang]);
 
-  const getLocalizedSubject = (b: Book) =>
-    preferredLang === 'uz'
-      ? b.subjectNameUz || b.subjectName
-      : b.subjectNameRu || b.subjectName;
+  const getLocalizedSubject = (b: Book) => getLocalizedSubjectName(b, preferredLang);
 
   const gradeScopedBooks =
     gradeFilter === 'all' ? books : books.filter((b) => b.grade === gradeFilter);

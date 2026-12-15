@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { Book, Lesson, QuizQuestion } from '../types';
-import { UI_TEXT } from '../i18n';
+import { UI_TEXT, getLocalizedSubjectName, sanitizeClientAiError } from '../i18n';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { QuizWidget } from './QuizWidget';
 import { Mascot } from './Mascot';
@@ -1078,14 +1078,14 @@ export const PdfReaderModal: React.FC<Props> = ({
       });
 
       if (!res.ok) {
-        let errText = lang === 'uz' ? 'AI serverida xatolik yuz berdi' : 'Ошибка сервера ИИ';
+        let errText = '';
         try {
           const j = await res.json();
           if (j?.error) errText = j.error;
         } catch {
           // ignore
         }
-        throw new Error(errText);
+        throw new Error(sanitizeClientAiError(errText, lang));
       }
 
       if (!res.body) {
@@ -1128,7 +1128,7 @@ export const PdfReaderModal: React.FC<Props> = ({
               streaming: false,
             });
           } else if (evt.type === 'error') {
-            throw new Error(evt.error || (lang === 'uz' ? 'AI xatoligi' : 'Ошибка ИИ'));
+            throw new Error(sanitizeClientAiError(evt.error, lang));
           }
         }
       }
@@ -1139,11 +1139,7 @@ export const PdfReaderModal: React.FC<Props> = ({
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
       updateLastTurn({
-        content:
-          err?.message ||
-          (lang === 'uz'
-            ? 'Aloqa uzildi. «Qayta urinish» tugmasini bosing.'
-            : 'Соединение прервалось. Нажмите «Повторить».'),
+        content: sanitizeClientAiError(err?.message, lang),
         isError: true,
         streaming: false,
       });
@@ -1212,6 +1208,8 @@ export const PdfReaderModal: React.FC<Props> = ({
         ? true
         : lang === 'uz'
         ? b.language === 'uz'
+        : lang === 'en'
+        ? true
         : b.language === 'ru' || b.subjectKey === 'uzbek_lang' || b.subjectKey === 'uzbek_lit')
   );
 
@@ -1233,7 +1231,7 @@ export const PdfReaderModal: React.FC<Props> = ({
           >
             {(selectableBooks.length > 0 ? selectableBooks : allBooks).map((b) => (
               <option key={b.id} value={b.id}>
-                {lang === 'uz' ? b.subjectNameUz || b.subjectName : b.subjectNameRu || b.subjectName}
+                {getLocalizedSubjectName(b, lang)}
               </option>
             ))}
           </select>
@@ -1269,9 +1267,13 @@ export const PdfReaderModal: React.FC<Props> = ({
                   double
                     ? lang === 'uz'
                       ? '1 sahifa rejimi'
+                      : lang === 'en'
+                      ? 'Switch to single page'
                       : 'Переключить на 1 страницу'
                     : lang === 'uz'
                     ? 'Kitob kabi 2 sahifa rejimi'
+                    : lang === 'en'
+                    ? 'Open 2-page book spread'
                     : 'Открыть разворот на 2 страницы как книгу'
                 }
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
@@ -1281,7 +1283,19 @@ export const PdfReaderModal: React.FC<Props> = ({
                 }`}
               >
                 {double ? <BookOpen className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
-                <span className="hidden xs:inline sm:inline">{double ? (lang === 'uz' ? '2 bet' : '2 стр.') : lang === 'uz' ? '1 bet' : '1 стр.'}</span>
+                <span className="hidden xs:inline sm:inline">
+                  {double
+                    ? lang === 'uz'
+                      ? '2 bet'
+                      : lang === 'en'
+                      ? '2 pp.'
+                      : '2 стр.'
+                    : lang === 'uz'
+                    ? '1 bet'
+                    : lang === 'en'
+                    ? '1 p.'
+                    : '1 стр.'}
+                </span>
               </button>
               <button type="button" onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))} className="hidden sm:inline-flex p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer">
                 <ZoomOut className="w-4 h-4" />
@@ -1442,7 +1456,11 @@ export const PdfReaderModal: React.FC<Props> = ({
             <div className="h-full flex items-center justify-center p-4">
               <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 max-w-md text-center space-y-3">
                 <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
-                  {lang === 'uz' ? 'Darslikni ochib bo‘lmadi.' : 'Не удалось открыть учебник.'}
+                  {lang === 'uz'
+                    ? 'Darslikni ochib bo‘lmadi.'
+                    : lang === 'en'
+                    ? 'Could not open textbook.'
+                    : 'Не удалось открыть учебник.'}
                 </p>
                 <button type="button" onClick={() => setReload((c) => c + 1)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
                   <RotateCcw className="w-4 h-4" /> {t.retryBtn}
@@ -1556,9 +1574,13 @@ export const PdfReaderModal: React.FC<Props> = ({
                         {aiStage === 'scan'
                           ? lang === 'uz'
                             ? '1/2 • 1-mashqdan oxirigacha o‘qilmoqda...'
+                            : lang === 'en'
+                            ? 'Step 1/2 • Reading all exercises top to bottom...'
                             : 'Шаг 1/2 • Чтение всех заданий сверху вниз...'
                           : lang === 'uz'
                           ? '2/2 • Tartib bilan jonli yechilmoqda...'
+                          : lang === 'en'
+                          ? 'Step 2/2 • Writing live step-by-step solutions...'
                           : 'Шаг 2/2 • Живое пошаговое решение по порядку...'}
                       </span>
                     </div>
@@ -1572,7 +1594,7 @@ export const PdfReaderModal: React.FC<Props> = ({
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
                       >
                         <Square className="w-3 h-3" />
-                        <span>{lang === 'uz' ? 'To‘xtatish' : 'Стоп'}</span>
+                        <span>{t.stopSpeakBtnLabel}</span>
                       </button>
                     </div>
                   </div>
@@ -1586,7 +1608,11 @@ export const PdfReaderModal: React.FC<Props> = ({
                     >
                       <span>{aiStage === 'scan' ? '⏳' : '✅'}</span>
                       <span className="truncate">
-                        {lang === 'uz' ? '1-rasm va barcha ustunlar' : '1-й рисунок и обе колонки'}
+                        {lang === 'uz'
+                          ? '1-rasm va barcha ustunlar'
+                          : lang === 'en'
+                          ? '1st figure & all columns'
+                          : '1-й рисунок и обе колонки'}
                       </span>
                     </div>
                     <div
@@ -1598,7 +1624,11 @@ export const PdfReaderModal: React.FC<Props> = ({
                     >
                       <span>{aiStage === 'solve' ? '✍️' : '2'}</span>
                       <span className="truncate">
-                        {lang === 'uz' ? 'Batafsil javob yozish' : 'Запись всех ответов'}
+                        {lang === 'uz'
+                          ? 'Batafsil javob yozish'
+                          : lang === 'en'
+                          ? 'Complete solutions'
+                          : 'Запись всех ответов'}
                       </span>
                     </div>
                   </div>

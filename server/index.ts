@@ -31,6 +31,7 @@ import {
   explainCroppedTask,
   runUniversalChat,
   generateMascotMessage,
+  localizeAiError,
   MascotContextKind,
   SupportedLang,
   normalizeLang,
@@ -317,11 +318,56 @@ async function getCurrentUser(req: Request): Promise<SessionUser | null> {
   }
 }
 
+async function createSeamlessGuestUser(req: Request, res: Response): Promise<SessionUser> {
+  const preferredLang = normalizeLang(
+    req.body?.lang || req.body?.preferredLang || (req.query?.lang as string)
+  );
+  const role: 'student' | 'starosta' =
+    req.body?.role === 'starosta' || req.query?.role === 'starosta' ? 'starosta' : 'student';
+  const rawGrade = Number(req.body?.grade || req.query?.grade || 8);
+  const grade = Number.isInteger(rawGrade) ? Math.min(11, Math.max(1, rawGrade)) : 8;
+  const guestUuid = crypto.randomUUID().slice(0, 12);
+  const displayName =
+    role === 'starosta'
+      ? preferredLang === 'uz'
+        ? `Sardor (${grade}-sinf)`
+        : preferredLang === 'en'
+        ? `Class Leader (Gr. ${grade})`
+        : `Староста (${grade} кл.)`
+      : preferredLang === 'uz'
+      ? `O‘quvchi (${grade}-sinf)`
+      : preferredLang === 'en'
+      ? `Student (Gr. ${grade})`
+      : `Ученик (${grade} кл.)`;
+
+  const sessionUser: SessionUser = {
+    id: `guest-${guestUuid}`,
+    googleId: `guest:${guestUuid}`,
+    username: '',
+    name: displayName,
+    email: `guest-${guestUuid}@sinfdosh.local`,
+    avatarUrl: '',
+    role,
+    grade,
+    isOwner: true,
+    preferredLang,
+  };
+
+  if (!isMongoReady()) {
+    const store = getFallbackStore();
+    store.users.push({ ...sessionUser, username: '', passwordHash: '' });
+    saveFallbackStore();
+  }
+
+  setSessionCookie(req, res, sessionUser);
+  return sessionUser;
+}
+
 async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const user = await getCurrentUser(req);
+  let user = await getCurrentUser(req);
   if (!user) {
-    res.status(401).json({ error: 'Требуется вход в аккаунт' });
-    return;
+    // Бесшовное авто-восстановление гостевой сессии (никаких ошибок «Требуется вход в аккаунт»!)
+    user = await createSeamlessGuestUser(req, res);
   }
   (req as any).user = user;
   next();
@@ -512,7 +558,7 @@ app.get('/api/auth/google', (req, res) => {
       maxAge: 10 * 60 * 1000,
     });
   }
-  if (req.query.lang === 'uz' || req.query.lang === 'ru') {
+  if (req.query.lang === 'uz' || req.query.lang === 'ru' || req.query.lang === 'en') {
     res.cookie('sinf8_pending_lang', String(req.query.lang), {
       httpOnly: true,
       sameSite: 'lax',
@@ -799,6 +845,8 @@ app.post('/api/auth/register', async (req, res) => {
         error:
           preferredLang === 'uz'
             ? 'Login 3 tadan 32 tagacha belgidan iborat bo‘lishi kerak'
+            : preferredLang === 'en'
+            ? 'Username must be between 3 and 32 characters'
             : 'Логин должен содержать от 3 до 32 символов',
       });
       return;
@@ -808,6 +856,8 @@ app.post('/api/auth/register', async (req, res) => {
         error:
           preferredLang === 'uz'
             ? 'Parol kamida 4 ta belgidan iborat bo‘lishi kerak'
+            : preferredLang === 'en'
+            ? 'Password must be at least 4 characters'
             : 'Пароль должен быть не короче 4 символов',
       });
       return;
@@ -832,6 +882,8 @@ app.post('/api/auth/register', async (req, res) => {
           error:
             preferredLang === 'uz'
               ? 'Bu login band. Boshqa login tanlang yoki «Kirish» tugmasini bosing.'
+              : preferredLang === 'en'
+              ? 'This username is already taken. Choose another or sign in.'
               : 'Этот логин уже занят. Придумайте другой или войдите в существующий аккаунт.',
         });
         return;
@@ -868,6 +920,8 @@ app.post('/api/auth/register', async (req, res) => {
           error:
             preferredLang === 'uz'
               ? 'Bu login band. Boshqa login tanlang yoki «Kirish» tugmasini bosing.'
+              : preferredLang === 'en'
+              ? 'This username is already taken. Choose another or sign in.'
               : 'Этот логин уже занят. Придумайте другой или войдите в существующий аккаунт.',
         });
         return;
@@ -908,6 +962,8 @@ app.post('/api/auth/login', async (req, res) => {
         error:
           preferredLang === 'uz'
             ? 'Login va parolni kiriting'
+            : preferredLang === 'en'
+            ? 'Please enter your username and password'
             : 'Введите логин и пароль',
       });
       return;
@@ -953,6 +1009,8 @@ app.post('/api/auth/login', async (req, res) => {
         error:
           preferredLang === 'uz'
             ? 'Login yoki parol noto‘g‘ri'
+            : preferredLang === 'en'
+            ? 'Incorrect username or password'
             : 'Неверный логин или пароль',
       });
       return;
@@ -1501,7 +1559,10 @@ async function buildScheduleResponse(
 
 // Единый мгновенный запрос загрузки сайта (1 HTTP-запрос вместо 3 последовательных!)
 app.get('/api/bootstrap', async (req, res) => {
-  const user = await getCurrentUser(req);
+  let user = await getCurrentUser(req);
+  if (!user && req.query.restoreGuest === '1') {
+    user = await createSeamlessGuestUser(req, res);
+  }
   const { clientId } = getGoogleCreds();
   const qLang = req.query.lang ? normalizeLang(String(req.query.lang)) : null;
   const preferredLang = qLang || user?.preferredLang || 'ru';
@@ -1958,6 +2019,8 @@ app.post('/api/ai/explain-crop', requireAuth, async (req, res) => {
     res.json({ answer: result.answer, quiz: result.quiz });
   } catch (err: any) {
     console.error('Gemini explain-crop error:', err);
+    const errLang = normalizeLang(req.body?.lang || user?.preferredLang);
+    const localizedErr = localizeAiError(err, errLang);
     if (wantStream) {
       if (!res.headersSent) {
         res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
@@ -1966,7 +2029,7 @@ app.post('/api/ai/explain-crop', requireAuth, async (req, res) => {
         res.write(
           JSON.stringify({
             type: 'error',
-            error: err?.message || 'Ошибка при обращении к Gemini API',
+            error: localizedErr,
           }) + '\n'
         );
         res.end();
@@ -1974,7 +2037,7 @@ app.post('/api/ai/explain-crop', requireAuth, async (req, res) => {
       return;
     }
     res.status(500).json({
-      error: err?.message || 'Ошибка при обращении к Gemini API',
+      error: localizedErr,
     });
   }
 });
@@ -2494,6 +2557,8 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
     res.json(payload);
   } catch (err: any) {
     console.error('Gemini chat error:', err);
+    const errLang = normalizeLang(req.body?.lang || user?.preferredLang);
+    const localizedErr = localizeAiError(err, errLang);
     if (wantStream) {
       if (!res.headersSent) {
         res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
@@ -2502,7 +2567,7 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
         res.write(
           JSON.stringify({
             type: 'error',
-            error: err?.message || 'Ошибка при обращении к ИИ Gemini',
+            error: localizedErr,
           }) + '\n'
         );
         res.end();
@@ -2510,7 +2575,7 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
       return;
     }
     res.status(500).json({
-      error: err?.message || 'Ошибка при обращении к ИИ Gemini',
+      error: localizedErr,
     });
   }
 });

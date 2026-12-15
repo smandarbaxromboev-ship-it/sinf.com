@@ -52,13 +52,23 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
 }
 
-/* Живые плавные анимации маскота Доно */
-@keyframes mascotFloat {
+/* Объёмные 3D-анимации маскота совёнка Доно */
+@keyframes mascotFloat3d {
   0%, 100% {
-    transform: translateY(0px);
+    transform: translateY(0px) rotateX(2deg) rotateY(-4deg);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translateY(-5px) rotateX(-2deg) rotateY(5deg);
+  }
+}
+@keyframes mascotShadowPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: scale(0.84);
+    opacity: 0.2;
   }
 }
 @keyframes mascotWingWave {
@@ -66,13 +76,21 @@
     transform: rotate(0deg);
   }
   25% {
-    transform: rotate(-18deg);
+    transform: rotate(-22deg) translateY(-2px);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+  75% {
+    transform: rotate(-16deg) translateY(-1px);
+  }
+}
+@keyframes mascotTasselSwing {
+  0%, 100% {
+    transform: rotate(-4deg);
   }
   50% {
     transform: rotate(6deg);
-  }
-  75% {
-    transform: rotate(-14deg);
   }
 }
 @keyframes mascotBlink {
@@ -80,19 +98,31 @@
     transform: scaleY(1);
   }
   96% {
-    transform: scaleY(0.1);
+    transform: scaleY(0.08);
   }
 }
+.mascot-3d-stage {
+  perspective: 560px;
+}
 .mascot-float {
-  animation: mascotFloat 3.4s ease-in-out infinite;
+  transform-style: preserve-3d;
+  animation: mascotFloat3d 3.8s ease-in-out infinite;
+}
+.mascot-ground-shadow {
+  transform-origin: 80px 148px;
+  animation: mascotShadowPulse 3.8s ease-in-out infinite;
 }
 .mascot-wing-wave {
-  transform-origin: 32px 66px;
-  animation: mascotWingWave 2.4s ease-in-out infinite;
+  transform-origin: 38px 86px;
+  animation: mascotWingWave 2.3s ease-in-out infinite;
+}
+.mascot-tassel-swing {
+  transform-origin: 117px 31px;
+  animation: mascotTasselSwing 3.2s ease-in-out infinite;
 }
 .mascot-blink {
-  transform-origin: 60px 54px;
-  animation: mascotBlink 4.8s ease-in-out infinite;
+  transform-origin: 80px 72px;
+  animation: mascotBlink 4.6s ease-in-out infinite;
 }
 
 /* Анимация выезжающей нижней шторки на телефонах и планшетах */
