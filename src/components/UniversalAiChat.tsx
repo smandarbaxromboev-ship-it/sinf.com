@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 
 interface Props {
-  lang?: 'ru' | 'uz';
+  lang?: 'ru' | 'uz' | 'en';
   grade?: number;
   isCompactDrawer?: boolean;
   onCloseDrawer?: () => void;
@@ -47,9 +47,7 @@ export const UniversalAiChat: React.FC<Props> = ({
   const [input, setInput] = useState('');
   const [attachedImage, setAttachedImage] = useState<string | null>(null);
   const [tutorMode, setTutorMode] = useState<AiTutorMode>('step_by_step');
-  const [model, setModel] = useState<'gemini-2.5-flash' | 'gemini-2.5-pro' | 'gemini-3.8-flash'>(
-    'gemini-2.5-flash'
-  );
+  const [model, setModel] = useState<'fast' | 'deep' | 'web_2026'>('web_2026');
   const [loading, setLoading] = useState(false);
   const [aiStage, setAiStage] = useState<'scan' | 'solve'>('scan');
   const [aiSeconds, setAiSeconds] = useState(0);
@@ -519,14 +517,16 @@ export const UniversalAiChat: React.FC<Props> = ({
     const utter = new SpeechSynthesisUtterance(cleanSpeech.slice(0, 1800));
     const voices = window.speechSynthesis.getVoices();
     const preferredVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith(lang === 'uz' ? 'uz' : 'ru')) ||
+      voices.find((v) =>
+        v.lang.toLowerCase().startsWith(lang === 'uz' ? 'uz' : lang === 'en' ? 'en' : 'ru')
+      ) ||
       voices.find((v) => v.lang.toLowerCase().startsWith('ru')) ||
       voices[0];
     if (preferredVoice) {
       utter.voice = preferredVoice;
       utter.lang = preferredVoice.lang;
     } else {
-      utter.lang = lang === 'uz' ? 'uz-UZ' : 'ru-RU';
+      utter.lang = lang === 'uz' ? 'uz-UZ' : lang === 'en' ? 'en-US' : 'ru-RU';
     }
     utter.onend = () => setSpeakingId(null);
     utter.onerror = () => setSpeakingId(null);
@@ -638,11 +638,11 @@ export const UniversalAiChat: React.FC<Props> = ({
               <select
                 value={model}
                 onChange={(e) => setModel(e.target.value as any)}
-                className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200"
+                className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
-                <option value="gemini-2.5-flash">{t.modelFast}</option>
-                <option value="gemini-2.5-pro">{t.modelPro}</option>
-                <option value="gemini-3.8-flash">{t.modelMax}</option>
+                <option value="web_2026">{t.modelMax}</option>
+                <option value="fast">{t.modelFast}</option>
+                <option value="deep">{t.modelPro}</option>
               </select>
 
               {(isCompactDrawer || sessions.length > 0) && (
@@ -677,7 +677,7 @@ export const UniversalAiChat: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 6 режимов ИИ-репетитора */}
+          {/* 6 функциональных режимов ИИ-репетитора */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {t.tutorModes.map((m) => {
               const active = tutorMode === m.id;
@@ -685,11 +685,20 @@ export const UniversalAiChat: React.FC<Props> = ({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setTutorMode(m.id as AiTutorMode)}
+                  onClick={() => {
+                    const nextMode = m.id as AiTutorMode;
+                    setTutorMode(nextMode);
+                    if (!loading && (input.trim() || attachedImage)) {
+                      sendMessage(undefined, nextMode);
+                    } else if (!loading && messages.length > 0 && lastSendRef.current) {
+                      const prev = lastSendRef.current;
+                      sendMessage(prev.text, nextMode, false, prev.image);
+                    }
+                  }}
                   title={m.desc}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition cursor-pointer shrink-0 ${
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap transition active:scale-95 cursor-pointer shrink-0 ${
                     active
-                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      ? 'bg-indigo-600 text-white shadow-xs'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -697,6 +706,9 @@ export const UniversalAiChat: React.FC<Props> = ({
                 </button>
               );
             })}
+          </div>
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {t.tutorModes.find((m) => m.id === tutorMode)?.desc}
           </div>
         </div>
 

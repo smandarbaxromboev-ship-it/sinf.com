@@ -49,6 +49,14 @@ const CLIENT_FACTS: Record<Lang, string[]> = {
     'Sakkizoyoqning uchta yuragi bor, chaqmoq esa Quyosh yuzasidan 5 barobar issiq! ⚡',
     'Miyangiz qiziqarli misol yechayotganda kichik chiroqchani yoqadigan quvvat chiqaradi! 💡',
   ],
+  en: [
+    'The word "algorithm" comes from the great Khwarazmian mathematician Al-Khwarizmi! 🦉✨',
+    'Ulugh Beg’s Samarkand observatory measured the solar year within seconds of modern clocks! 🔭',
+    'Sunlight takes 8 minutes and 20 seconds to reach Earth — you always see the Sun in the past! ☀️',
+    'Al-Biruni mathematically predicted the Americas 500 years before Columbus! 🌍',
+    'Octopuses have three hearts, and lightning is five times hotter than the Sun’s surface! ⚡',
+    'Your brain generates enough electrical power while solving problems to light a small bulb! 💡',
+  ],
 };
 
 const CLIENT_RIDDLES: Record<Lang, string[]> = {
@@ -67,6 +75,13 @@ const CLIENT_RIDDLES: Record<Lang, string[]> = {
     'Qaysi filning xartumi bo‘lmaydi? (Shaxmatdagi filning!) ♟️',
     'Undan qancha olsangiz, shuncha kattalashadi. Bu nima? (Chuqur!) 🦉',
     'Oyog‘i yo‘q, ammo to‘xtamay yuradi. Bu nima? (Vaqt!) ⏳',
+  ],
+  en: [
+    'What becomes 50% larger when flipped upside down? (The number 6 turns into 9!) 🧩',
+    'What belongs to you, yet others use it far more than you do? (Your name!) ✨',
+    'What kind of stones are never found in any sea? (Dry stones!) 🌊',
+    'The more you take away from it, the bigger it gets. What is it? (A hole!) 🦉',
+    'What has keys that open no locks and space with no room? (A keyboard!) ⌨️',
   ],
 };
 
@@ -97,6 +112,8 @@ function pickLocalFallback(lang: Lang, mode: MascotContext | 'ask', customQ?: st
   if (customQ) {
     return lang === 'uz'
       ? 'Zo‘r savol! Batafsil tahlil uchun «AI-repetitor» bo‘limini oching — birga yechamiz! 🦉✨'
+      : lang === 'en'
+      ? 'Great question! Open the "AI Tutor" tab — we’ll solve it step-by-step! 🦉✨'
       : 'Классный вопрос! Открой вкладку «ИИ-репетитор» — разберём подробно по шагам! 🦉✨';
   }
   const pool = mode === 'riddle' ? CLIENT_RIDDLES[lang] : CLIENT_FACTS[lang];
@@ -217,10 +234,10 @@ export const Mascot: React.FC<Props> = ({
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(textToRead);
     const voices = window.speechSynthesis.getVoices();
-    const targetPrefix = lang === 'uz' ? 'uz' : 'ru';
+    const targetPrefix = lang === 'uz' ? 'uz' : lang === 'en' ? 'en' : 'ru';
     const matched = voices.find((v) => v.lang?.toLowerCase().startsWith(targetPrefix));
     if (matched) utter.voice = matched;
-    utter.lang = lang === 'uz' ? 'uz-UZ' : 'ru-RU';
+    utter.lang = lang === 'uz' ? 'uz-UZ' : lang === 'en' ? 'en-US' : 'ru-RU';
     utter.rate = 1.02;
     utter.pitch = 1.1;
     utter.onend = () => setSpeaking(false);
@@ -398,8 +415,8 @@ export const Mascot: React.FC<Props> = ({
         <div
           className={`relative min-w-0 flex-1 max-w-xl px-3.5 py-2.5 rounded-2xl border text-xs leading-snug shadow-sm transition ${
             lightBubble
-              ? 'bg-white/15 backdrop-blur-md border-white/25 text-white'
-              : 'bg-white/95 dark:bg-slate-800/95 border-indigo-200/80 dark:border-indigo-700/70 text-slate-800 dark:text-slate-100'
+              ? 'bg-indigo-950/60 border-white/25 text-white'
+              : 'bg-white dark:bg-slate-800 border-indigo-200/80 dark:border-indigo-700/70 text-slate-800 dark:text-slate-100'
           }`}
         >
           <div className="flex items-start justify-between gap-2">

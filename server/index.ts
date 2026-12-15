@@ -32,7 +32,52 @@ import {
   runUniversalChat,
   generateMascotMessage,
   MascotContextKind,
+  SupportedLang,
+  normalizeLang,
 } from './gemini.js';
+
+const SUBJECT_NAMES_EN: Record<string, string> = {
+  alphabet: 'Primer (Alphabet)',
+  alphabet_wb: 'Primer (Workbook)',
+  writing: 'Handwriting',
+  reading: 'Reading Literacy',
+  reading_wb: 'Reading (Workbook)',
+  math: 'Mathematics',
+  math_wb: 'Mathematics (Workbook)',
+  algebra: 'Algebra',
+  geometry: 'Geometry',
+  physics: 'Physics',
+  physics_wb: 'Physics (Workbook)',
+  chemistry: 'Chemistry',
+  chemistry_wb: 'Chemistry (Workbook)',
+  biology: 'Biology',
+  biology_wb: 'Biology (Workbook)',
+  science: 'Natural Science',
+  science_wb: 'Natural Science (Workbook)',
+  informatics: 'Computer Science & IT',
+  informatics_wb: 'Computer Science (Workbook)',
+  english: 'English Language',
+  english_wb: 'English (Workbook)',
+  russian: 'Russian Language',
+  uzbek_lang: 'Uzbek Language',
+  uzbek_lit: 'Uzbek Literature',
+  literature: 'Literature',
+  history: 'History',
+  world_history: 'World History',
+  uz_history: 'History of Uzbekistan',
+  geography: 'Geography',
+  law: 'State & Law Fundamentals',
+  drawing: 'Technical Drawing',
+  technology: 'Technology',
+  tarbiya: 'Ethics & Upbringing',
+  tarbiya_wb: 'Upbringing (Workbook)',
+  music: 'Music',
+  art: 'Fine Arts',
+  astronomy: 'Astronomy',
+  business: 'Entrepreneurship',
+  defense: 'Pre-Service Training',
+  pe: 'Physical Education',
+};
 
 const PORT = Number(process.env.PORT || 3000);
 const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
@@ -79,7 +124,7 @@ interface JwtPayload {
   email?: string;
   role?: 'student' | 'starosta';
   grade?: number;
-  preferredLang?: 'ru' | 'uz';
+  preferredLang?: SupportedLang;
 }
 
 interface SessionUser {
@@ -92,7 +137,7 @@ interface SessionUser {
   role: 'student' | 'starosta';
   grade: number;
   isOwner: boolean;
-  preferredLang: 'ru' | 'uz';
+  preferredLang: SupportedLang;
 }
 
 function signToken(payload: JwtPayload): string {
@@ -227,7 +272,7 @@ async function getCurrentUser(req: Request): Promise<SessionUser | null> {
           role: (doc.role || 'student') as 'student' | 'starosta',
           grade: Math.min(11, Math.max(1, Number((doc as any).grade || 8))),
           isOwner: Boolean(doc.isOwner),
-          preferredLang: (doc.preferredLang || 'ru') as 'ru' | 'uz',
+          preferredLang: normalizeLang(doc.preferredLang),
         };
       }
     }
@@ -263,7 +308,7 @@ async function getCurrentUser(req: Request): Promise<SessionUser | null> {
         role: decoded.role === 'starosta' ? 'starosta' : 'student',
         grade: Math.min(11, Math.max(1, Number(decoded.grade || 8))),
         isOwner: true,
-        preferredLang: decoded.preferredLang === 'uz' ? 'uz' : 'ru',
+        preferredLang: normalizeLang(decoded.preferredLang),
       };
     }
     return null;
@@ -282,7 +327,7 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-function getTashkentSmartInfo(lang: 'ru' | 'uz' = 'ru') {
+function getTashkentSmartInfo(lang: SupportedLang = 'ru') {
   const now = new Date();
   const tashkentMs = now.getTime() + 5 * 60 * 60 * 1000;
   const tashkentDate = new Date(tashkentMs);
@@ -295,13 +340,14 @@ function getTashkentSmartInfo(lang: 'ru' | 'uz' = 'ru') {
   const weekday = tashkentDate.getUTCDay();
 
   let smartDay = 1;
-  let smartLabel = lang === 'uz' ? 'Ertaga uchun' : 'На завтра';
+  let smartLabel =
+    lang === 'uz' ? 'Ertaga uchun' : lang === 'en' ? 'For tomorrow' : 'На завтра';
   if (weekday === 0 || weekday === 6 || (weekday === 5 && hours >= 15)) {
     smartDay = 1;
-    smartLabel = lang === 'uz' ? 'Dushanba uchun' : 'На понедельник';
+    smartLabel =
+      lang === 'uz' ? 'Dushanba uchun' : lang === 'en' ? 'For Monday' : 'На понедельник';
   } else {
     smartDay = weekday + 1;
-    smartLabel = lang === 'uz' ? 'Ertaga uchun' : 'На завтра';
   }
 
   const jan1 = Date.UTC(year, 0, 1);
@@ -312,8 +358,19 @@ function getTashkentSmartInfo(lang: 'ru' | 'uz' = 'ru') {
   const pad = (n: number) => String(n).padStart(2, '0');
   const weekdayNamesRu = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
   const weekdayNamesUz = ['Ya', 'Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh'];
-  const dayStr = lang === 'uz' ? weekdayNamesUz[weekday] : weekdayNamesRu[weekday];
-  const cityStr = lang === 'uz' ? 'Toshkent UTC+5' : 'Ташкент UTC+5';
+  const weekdayNamesEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dayStr =
+    lang === 'uz'
+      ? weekdayNamesUz[weekday]
+      : lang === 'en'
+      ? weekdayNamesEn[weekday]
+      : weekdayNamesRu[weekday];
+  const cityStr =
+    lang === 'uz'
+      ? 'Toshkent UTC+5'
+      : lang === 'en'
+      ? 'Tashkent UTC+5'
+      : 'Ташкент UTC+5';
   const currentTimeFormatted = `${dayStr}, ${pad(hours)}:${pad(minutes)} (${cityStr})`;
 
   return {
@@ -359,8 +416,10 @@ async function upsertGoogleUserAndSetCookie(
       : requestedRole === 'student'
       ? 'student'
       : null;
-  const validLang =
-    requestedLang === 'uz' ? 'uz' : requestedLang === 'ru' ? 'ru' : null;
+  const validLang: SupportedLang | null =
+    requestedLang === 'uz' || requestedLang === 'ru' || requestedLang === 'en'
+      ? requestedLang
+      : null;
   const parsedGrade = Number(requestedGrade);
   const validGrade =
     Number.isInteger(parsedGrade) && parsedGrade >= 1 && parsedGrade <= 11
@@ -403,7 +462,7 @@ async function upsertGoogleUserAndSetCookie(
       role: (userDoc.role || 'student') as 'student' | 'starosta',
       grade: Number((userDoc as any).grade || 8),
       isOwner: Boolean(userDoc.isOwner),
-      preferredLang: (userDoc.preferredLang || 'ru') as 'ru' | 'uz',
+      preferredLang: normalizeLang(userDoc.preferredLang),
     };
   } else {
     const store = getFallbackStore();
@@ -650,7 +709,7 @@ app.get('/api/auth/callback/google', handleGoogleCallback);
 // ==================== БЫСТРЫЙ ВХОД БЕЗ АККАУНТА + ЛОГИН И ПАРОЛЬ ====================
 app.post('/api/auth/guest', async (req, res) => {
   try {
-    const preferredLang: 'ru' | 'uz' = req.body?.lang === 'uz' ? 'uz' : 'ru';
+    const preferredLang = normalizeLang(req.body?.lang);
     const role: 'student' | 'starosta' = req.body?.role === 'starosta' ? 'starosta' : 'student';
     const rawGrade = Number(req.body?.grade);
     const grade = Number.isInteger(rawGrade) ? Math.min(11, Math.max(1, rawGrade)) : 8;
@@ -659,9 +718,13 @@ app.post('/api/auth/guest', async (req, res) => {
       role === 'starosta'
         ? preferredLang === 'uz'
           ? `Sardor (${grade}-sinf)`
+          : preferredLang === 'en'
+          ? `Class Leader (Gr. ${grade})`
           : `Староста (${grade} кл.)`
         : preferredLang === 'uz'
         ? `O‘quvchi (${grade}-sinf)`
+        : preferredLang === 'en'
+        ? `Student (Gr. ${grade})`
         : `Ученик (${grade} кл.)`;
     const displayName = customName || defaultName;
     const guestUuid = crypto.randomUUID().slice(0, 12);
@@ -721,7 +784,7 @@ app.post('/api/auth/guest', async (req, res) => {
 
 app.post('/api/auth/register', async (req, res) => {
   try {
-    const preferredLang: 'ru' | 'uz' = req.body?.lang === 'uz' ? 'uz' : 'ru';
+    const preferredLang = normalizeLang(req.body?.lang);
     const role: 'student' | 'starosta' = req.body?.role === 'starosta' ? 'starosta' : 'student';
     const rawGrade = Number(req.body?.grade);
     const grade = Number.isInteger(rawGrade) ? Math.min(11, Math.max(1, rawGrade)) : 8;
@@ -836,7 +899,7 @@ app.post('/api/auth/register', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const preferredLang: 'ru' | 'uz' = req.body?.lang === 'uz' ? 'uz' : 'ru';
+    const preferredLang = normalizeLang(req.body?.lang);
     const normalizedLogin = String(req.body?.username || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
 
@@ -856,7 +919,7 @@ app.post('/api/auth/login', async (req, res) => {
         $or: [{ username: normalizedLogin }, { googleId: `local:${normalizedLogin}` }],
       });
       if (doc && verifyPassword(password, (doc as any).passwordHash || '')) {
-        if (req.body?.lang === 'uz' || req.body?.lang === 'ru') {
+        if (req.body?.lang === 'uz' || req.body?.lang === 'ru' || req.body?.lang === 'en') {
           doc.preferredLang = req.body.lang;
           await doc.save();
         }
@@ -870,14 +933,14 @@ app.post('/api/auth/login', async (req, res) => {
           role: (doc.role || 'student') as 'student' | 'starosta',
           grade: Math.min(11, Math.max(1, Number((doc as any).grade || 8))),
           isOwner: Boolean(doc.isOwner),
-          preferredLang: (doc.preferredLang || preferredLang) as 'ru' | 'uz',
+          preferredLang: normalizeLang(doc.preferredLang || preferredLang),
         };
       }
     } else {
       const store = getFallbackStore();
       const u = store.users.find((x) => x.username === normalizedLogin);
       if (u && verifyPassword(password, u.passwordHash)) {
-        if (req.body?.lang === 'uz' || req.body?.lang === 'ru') {
+        if (req.body?.lang === 'uz' || req.body?.lang === 'ru' || req.body?.lang === 'en') {
           u.preferredLang = req.body.lang;
           saveFallbackStore();
         }
@@ -933,7 +996,7 @@ app.post('/api/auth/role', requireAuth, async (req, res) => {
 
 app.post('/api/auth/lang', requireAuth, async (req, res) => {
   const user = (req as any).user as SessionUser;
-  const preferredLang: 'ru' | 'uz' = req.body?.preferredLang === 'uz' ? 'uz' : 'ru';
+  const preferredLang = normalizeLang(req.body?.preferredLang);
   if (isMongoReady() && mongoose.Types.ObjectId.isValid(user.id)) {
     await UserModel.findByIdAndUpdate(user.id, { preferredLang });
   } else if (!isMongoReady()) {
@@ -973,17 +1036,46 @@ app.post('/api/auth/logout', (_req, res) => {
   res.json({ ok: true });
 });
 
-// ==================== СВЕРХБЫСТРЫЙ КАТАЛОГ PDF-УЧЕБНИКОВ 2026 (ОТКРЫТИЕ ЗА 1–3 СЕК) ====================
+// ==================== СВЕРХБЫСТРЫЙ IN-MEMORY КЕШ КНИГ И УРОКОВ (<2 МС ОТКЛИК) ====================
+let cachedBookDocs: { ts: number; docs: any[] } | null = null;
+const cachedLessonsByGrade = new Map<number, { ts: number; docs: any[] }>();
+
+function invalidateBooksCache() {
+  cachedBookDocs = null;
+}
+
+function invalidateLessonsCache(grade?: number) {
+  if (grade) cachedLessonsByGrade.delete(grade);
+  else cachedLessonsByGrade.clear();
+}
+
+async function getAllBookDocsFast(): Promise<any[]> {
+  if (!isMongoReady()) return getSeedBooksAsDocs();
+  if (cachedBookDocs && Date.now() - cachedBookDocs.ts < 60_000) {
+    return cachedBookDocs.docs;
+  }
+  const docs = await BookModel.find({}).sort({ grade: 1, language: 1, title: 1 }).lean();
+  cachedBookDocs = { ts: Date.now(), docs };
+  return docs;
+}
+
+async function getGradeLessonsFast(grade: number): Promise<any[]> {
+  if (!isMongoReady()) {
+    return getFallbackStore()
+      .lessons.filter((l) => l.grade === grade)
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.lessonNumber - b.lessonNumber);
+  }
+  const hit = cachedLessonsByGrade.get(grade);
+  if (hit && Date.now() - hit.ts < 45_000) return hit.docs;
+  const docs = await LessonModel.find({ grade }).sort({ dayOfWeek: 1, lessonNumber: 1 }).lean();
+  cachedLessonsByGrade.set(grade, { ts: Date.now(), docs });
+  return docs;
+}
+
 app.get('/api/books', async (req, res) => {
   const qGrade = Number(req.query.grade);
   const validGrade = Number.isInteger(qGrade) && qGrade >= 1 && qGrade <= 11 ? qGrade : null;
-  if (isMongoReady()) {
-    const filter = validGrade ? { grade: validGrade } : {};
-    const docs = await BookModel.find(filter).sort({ grade: 1, language: 1, title: 1 }).lean();
-    res.json({ books: docs.map(formatBook) });
-    return;
-  }
-  const allDocs = getSeedBooksAsDocs();
+  const allDocs = await getAllBookDocsFast();
   const filtered = validGrade ? allDocs.filter((b) => b.grade === validGrade) : allDocs;
   res.json({ books: filtered.map(formatBook) });
 });
@@ -1051,6 +1143,7 @@ app.put('/api/books/:id', requireAuth, async (req, res) => {
     existing.localFile = null;
   }
   await existing.save();
+  invalidateBooksCache();
 
   res.json({ book: formatBook(existing) });
 });
@@ -1070,6 +1163,7 @@ app.post('/api/books/:id/upload', requireAuth, upload.single('pdf'), async (req,
     res.status(404).json({ error: 'Учебник не найден' });
     return;
   }
+  invalidateBooksCache();
   res.json({ book: formatBook(updated) });
 });
 
@@ -1109,11 +1203,8 @@ fs.mkdirSync(PAGES_CACHE_DIR, { recursive: true });
 const pageInflight = new Map<string, Promise<Buffer | null>>();
 
 async function findBookDoc(bookId: string): Promise<any | null> {
-  if (isMongoReady()) {
-    const doc = await BookModel.findOne({ bookId }).lean();
-    if (doc) return doc;
-  }
-  return getSeedBooksAsDocs().find((b) => b.bookId === bookId) || null;
+  const all = await getAllBookDocsFast();
+  return all.find((b) => b.bookId === bookId) || null;
 }
 
 async function loadPageImage(grade: number, slug: string, n: number): Promise<Buffer | null> {
@@ -1269,56 +1360,44 @@ app.all('/api/books/:id/pdf', async (req, res) => {
   }
 });
 
-// ==================== УМНОЕ РАСПИСАНИЕ + ПОЛНОЕ УПРАВЛЕНИЕ РАСПИСАНИЕМ ДЛЯ СТАРОСТЫ ====================
-app.get('/api/schedule', async (req, res) => {
-  const user = await getCurrentUser(req);
-  const preferredLang = (
-    req.query.lang === 'uz' || req.query.lang === 'ru'
-      ? req.query.lang
-      : user?.preferredLang || 'ru'
-  ) as 'ru' | 'uz';
-  const qGrade = Number(req.query.grade);
-  const activeGrade =
-    Number.isInteger(qGrade) && qGrade >= 1 && qGrade <= 11
-      ? qGrade
-      : user?.grade || 8;
-
+async function buildScheduleResponse(
+  user: SessionUser | null,
+  preferredLang: SupportedLang,
+  activeGrade: number
+) {
   const tashkentInfo = getTashkentSmartInfo(preferredLang);
+  const bookCatalogLang: 'ru' | 'uz' = preferredLang === 'uz' ? 'uz' : 'ru';
 
-  let rawLessons: any[] = [];
-  let gradeBooks: any[] = [];
   const countMap = new Map<string, number>();
   const userCompletedSet = new Set<string>();
 
+  const [rawLessons, allBooks] = await Promise.all([
+    getGradeLessonsFast(activeGrade),
+    getAllBookDocsFast(),
+  ]);
+  const gradeBooks = allBooks.filter((b) => b.grade === activeGrade);
+
   if (isMongoReady()) {
-    const [mLessons, mBooks, completionAgg] = await Promise.all([
-      LessonModel.find({ grade: activeGrade }).sort({ dayOfWeek: 1, lessonNumber: 1 }).lean(),
-      BookModel.find({ grade: activeGrade }).lean(),
+    const [completionAgg, userDocs] = await Promise.all([
       CompletionModel.aggregate([
         { $match: { weekKey: tashkentInfo.weekKey } },
         { $group: { _id: '$lessonId', cnt: { $sum: 1 } } },
       ]),
+      user && mongoose.Types.ObjectId.isValid(user.id)
+        ? CompletionModel.find({
+            userId: new mongoose.Types.ObjectId(user.id),
+            weekKey: tashkentInfo.weekKey,
+          })
+            .select('lessonId')
+            .lean()
+        : Promise.resolve([]),
     ]);
-    rawLessons = mLessons;
-    gradeBooks = mBooks;
     for (const c of completionAgg) {
       countMap.set(String(c._id), c.cnt as number);
     }
-    if (user && mongoose.Types.ObjectId.isValid(user.id)) {
-      const userDocs = await CompletionModel.find({
-        userId: new mongoose.Types.ObjectId(user.id),
-        weekKey: tashkentInfo.weekKey,
-      })
-        .select('lessonId')
-        .lean();
-      userDocs.forEach((d) => userCompletedSet.add(String(d.lessonId)));
-    }
+    userDocs.forEach((d: any) => userCompletedSet.add(String(d.lessonId)));
   } else {
     const store = getFallbackStore();
-    rawLessons = store.lessons
-      .filter((l) => l.grade === activeGrade)
-      .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.lessonNumber - b.lessonNumber);
-    gradeBooks = getSeedBooksAsDocs().filter((b) => b.grade === activeGrade);
     for (const l of rawLessons) {
       const key = `${tashkentInfo.weekKey}:${l._id}`;
       const arr = store.completions[key] || [];
@@ -1336,7 +1415,7 @@ app.get('/api/schedule', async (req, res) => {
     let matchedBook = l.bookId ? bookById.get(l.bookId) : null;
     if (l.subjectKey !== 'pe' && l.bookId !== null) {
       const langSpecificBook = gradeBooks.find(
-        (b) => b.subjectKey === l.subjectKey && b.language === preferredLang
+        (b) => b.subjectKey === l.subjectKey && b.language === bookCatalogLang
       );
       if (langSpecificBook) {
         matchedBook = langSpecificBook;
@@ -1348,17 +1427,23 @@ app.get('/api/schedule', async (req, res) => {
     const localizedSubjectName =
       preferredLang === 'uz'
         ? l.subjectNameUz || matchedBook?.subjectName || l.subjectNameRu
+        : preferredLang === 'en'
+        ? SUBJECT_NAMES_EN[l.subjectKey] || l.subjectNameRu || l.subjectNameUz
         : l.subjectNameRu || matchedBook?.subjectName || l.subjectNameUz;
 
     const localizedHomework = l.customHomeworkText
       ? l.customHomeworkText
       : preferredLang === 'uz'
       ? l.homeworkTextUz || l.homeworkTextRu
+      : preferredLang === 'en'
+      ? l.homeworkPage
+        ? `Page ${l.homeworkPage} — review the topic and complete exercises`
+        : 'Review class notes and complete exercises'
       : l.homeworkTextRu || l.homeworkTextUz;
 
     const localizedRoom = l.room
       ? l.room
-      : preferredLang === 'uz'
+      : preferredLang === 'uz' || preferredLang === 'en'
       ? (l as any).roomUz || (l as any).roomRu || ''
       : (l as any).roomRu || (l as any).roomUz || '';
 
@@ -1367,6 +1452,8 @@ app.get('/api/schedule', async (req, res) => {
         ? l.updatedBy
         : preferredLang === 'uz'
         ? 'Sinf sardori'
+        : preferredLang === 'en'
+        ? 'Class Leader'
         : 'Староста класса';
 
     const dbCount = countMap.get(lessonIdStr) || 0;
@@ -1409,6 +1496,51 @@ app.get('/api/schedule', async (req, res) => {
     };
   });
 
+  return { lessons, tashkentInfo, allBooks };
+}
+
+// Единый мгновенный запрос загрузки сайта (1 HTTP-запрос вместо 3 последовательных!)
+app.get('/api/bootstrap', async (req, res) => {
+  const user = await getCurrentUser(req);
+  const { clientId } = getGoogleCreds();
+  const qLang = req.query.lang ? normalizeLang(String(req.query.lang)) : null;
+  const preferredLang = qLang || user?.preferredLang || 'ru';
+  const qGrade = Number(req.query.grade);
+  const activeGrade =
+    Number.isInteger(qGrade) && qGrade >= 1 && qGrade <= 11
+      ? qGrade
+      : user?.grade || 8;
+
+  const { lessons, tashkentInfo, allBooks } = await buildScheduleResponse(
+    user,
+    preferredLang,
+    activeGrade
+  );
+
+  res.json({
+    user,
+    googleClientId: clientId,
+    lessons,
+    tashkentInfo,
+    books: allBooks.map(formatBook),
+  });
+});
+
+// ==================== УМНОЕ РАСПИСАНИЕ + ПОЛНОЕ УПРАВЛЕНИЕ РАСПИСАНИЕМ ДЛЯ СТАРОСТЫ ====================
+app.get('/api/schedule', async (req, res) => {
+  const user = await getCurrentUser(req);
+  const qLang =
+    req.query.lang === 'uz' || req.query.lang === 'ru' || req.query.lang === 'en'
+      ? (req.query.lang as SupportedLang)
+      : null;
+  const preferredLang = qLang || user?.preferredLang || 'ru';
+  const qGrade = Number(req.query.grade);
+  const activeGrade =
+    Number.isInteger(qGrade) && qGrade >= 1 && qGrade <= 11
+      ? qGrade
+      : user?.grade || 8;
+
+  const { lessons, tashkentInfo } = await buildScheduleResponse(user, preferredLang, activeGrade);
   res.json({ lessons, tashkentInfo });
 });
 
@@ -1609,6 +1741,7 @@ app.post('/api/lessons', requireAuth, async (req, res) => {
     updatedBy: user.name,
   });
 
+  invalidateLessonsCache(lessonGrade);
   res.json({ ok: true, id: String(created._id) });
 });
 
@@ -1731,6 +1864,7 @@ app.put('/api/lessons/:id', requireAuth, async (req, res) => {
   existing.updatedBy = user.name;
 
   await existing.save();
+  invalidateLessonsCache(lessonGrade);
   res.json({ ok: true });
 });
 
@@ -1754,6 +1888,7 @@ app.delete('/api/lessons/:id', requireAuth, async (req, res) => {
     await LessonModel.findByIdAndDelete(lessonId);
     await CompletionModel.deleteMany({ lessonId: new mongoose.Types.ObjectId(lessonId) });
   }
+  invalidateLessonsCache();
   res.json({ ok: true });
 });
 
@@ -1794,7 +1929,7 @@ app.post('/api/ai/explain-crop', requireAuth, async (req, res) => {
         pageNumber: Number(pageNumber || 1),
         homeworkText,
         grade: activeGrade,
-        lang: lang === 'uz' || user?.preferredLang === 'uz' ? 'uz' : 'ru',
+        lang: normalizeLang(lang || user?.preferredLang),
         mode: mode || 'explain',
         previousConversation,
         customQuestion,
@@ -1848,28 +1983,28 @@ app.post('/api/ai/explain-crop', requireAuth, async (req, res) => {
 app.post('/api/ai/mascot', async (req, res) => {
   try {
     const user = await getCurrentUser(req);
-    const reqLang = req.body?.lang === 'uz' || req.body?.lang === 'ru' ? req.body.lang : null;
-    const activeLang: 'ru' | 'uz' = (reqLang || user?.preferredLang) === 'uz' ? 'uz' : 'ru';
+    const reqLang =
+      req.body?.lang === 'uz' || req.body?.lang === 'ru' || req.body?.lang === 'en'
+        ? (req.body.lang as SupportedLang)
+        : null;
+    const activeLang: SupportedLang = normalizeLang(reqLang || user?.preferredLang);
     const rawGrade = Number(req.body?.grade || user?.grade || 8);
     const activeGrade = Math.min(11, Math.max(1, Number.isFinite(rawGrade) ? rawGrade : 8));
 
     const tashkent = getTashkentSmartInfo(activeLang);
     const dayNamesRu = ['', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
     const dayNamesUz = ['', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'];
+    const dayNamesEn = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-    const todayLessons = isMongoReady()
-      ? await LessonModel.find({
-          grade: activeGrade,
-          dayOfWeek: tashkent.smartDay,
-        })
-          .sort({ lessonNumber: 1 })
-          .lean()
-      : getFallbackStore()
-          .lessons.filter((l) => l.grade === activeGrade && l.dayOfWeek === tashkent.smartDay)
-          .sort((a, b) => a.lessonNumber - b.lessonNumber);
+    const allGradeLessons = await getGradeLessonsFast(activeGrade);
+    const todayLessons = allGradeLessons.filter((l) => l.dayOfWeek === tashkent.smartDay);
 
     const todaySubjects = todayLessons.map((l) =>
-      activeLang === 'uz' ? l.subjectNameUz : l.subjectNameRu
+      activeLang === 'uz'
+        ? l.subjectNameUz
+        : activeLang === 'en'
+        ? SUBJECT_NAMES_EN[l.subjectKey] || l.subjectNameRu
+        : l.subjectNameRu
     );
 
     const result = await generateMascotMessage({
@@ -1886,6 +2021,8 @@ app.post('/api/ai/mascot', async (req, res) => {
       weekdayName:
         activeLang === 'uz'
           ? dayNamesUz[tashkent.smartDay] || ''
+          : activeLang === 'en'
+          ? dayNamesEn[tashkent.smartDay] || ''
           : dayNamesRu[tashkent.smartDay] || '',
       userQuestion: req.body?.question ? String(req.body.question) : undefined,
       avoidPhrases: Array.isArray(req.body?.avoidPhrases) ? req.body.avoidPhrases : [],
@@ -2098,32 +2235,35 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
       return;
     }
 
-    const userLang: 'ru' | 'uz' = user?.preferredLang === 'uz' ? 'uz' : 'ru';
+    const userLang: SupportedLang = normalizeLang(req.body?.lang || user?.preferredLang);
     const activeGrade = Math.min(11, Math.max(1, Number(req.body?.grade || user?.grade || 8)));
     const tashkent = getTashkentSmartInfo(userLang);
-    const smartLessons = isMongoReady()
-      ? await LessonModel.find({
-          grade: activeGrade,
-          dayOfWeek: tashkent.smartDay,
-        })
-          .sort({ lessonNumber: 1 })
-          .lean()
-      : getFallbackStore()
-          .lessons.filter((l) => l.grade === activeGrade && l.dayOfWeek === tashkent.smartDay)
-          .sort((a, b) => a.lessonNumber - b.lessonNumber);
+    const allGradeLessons = await getGradeLessonsFast(activeGrade);
+    const smartLessons = allGradeLessons.filter((l) => l.dayOfWeek === tashkent.smartDay);
 
     const dayNamesRu = ['', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
     const dayNamesUz = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
+    const dayNamesEn = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const scheduleContext = smartLessons
       .map((l) => {
         const hw = l.customHomeworkText || (userLang === 'uz' ? l.homeworkTextUz : l.homeworkTextRu);
-        const subj = userLang === 'uz' ? l.subjectNameUz : l.subjectNameRu;
+        const subj =
+          userLang === 'uz'
+            ? l.subjectNameUz
+            : userLang === 'en'
+            ? SUBJECT_NAMES_EN[l.subjectKey] || l.subjectNameRu
+            : l.subjectNameRu;
         const teacher =
-          l.room || (userLang === 'uz' ? (l as any).roomUz || '' : (l as any).roomRu || '');
+          l.room || (userLang === 'uz' || userLang === 'en' ? (l as any).roomUz || '' : (l as any).roomRu || '');
         if (userLang === 'uz') {
           return `${l.lessonNumber}) ${subj}${teacher ? ` (${teacher})` : ''} — Vazifa: ${
             hw || 'yozilmagan'
           }${l.homeworkPage ? ` [${l.homeworkPage}-bet]` : ''}`;
+        }
+        if (userLang === 'en') {
+          return `${l.lessonNumber}) ${subj}${teacher ? ` (${teacher})` : ''} — HW: ${
+            l.homeworkPage ? `Page ${l.homeworkPage}` : hw || 'none'
+          }`;
         }
         return `${l.lessonNumber}) ${subj}${teacher ? ` (${teacher})` : ''} — ДЗ: ${
           hw || 'без записи'
@@ -2133,9 +2273,12 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
     const fullScheduleBlock =
       userLang === 'uz'
         ? `Jadval bo‘yicha kun (${dayNamesUz[tashkent.smartDay] || ''}, ${tashkent.currentTimeFormatted}):\n${scheduleContext}`
+        : userLang === 'en'
+        ? `Smart schedule day (${dayNamesEn[tashkent.smartDay] || ''}, ${tashkent.currentTimeFormatted}):\n${scheduleContext}`
         : `День по умному расписанию (${dayNamesRu[tashkent.smartDay] || ''}, ${tashkent.currentTimeFormatted}):\n${scheduleContext}`;
 
-    const defaultPhotoTitle = userLang === 'uz' ? 'Daftar rasmi' : 'Фото тетради';
+    const defaultPhotoTitle =
+      userLang === 'uz' ? 'Daftar rasmi' : userLang === 'en' ? 'Notebook Photo' : 'Фото тетради';
     let sessionMeta: { id: string; title: string; createdAt: any; updatedAt: any };
     let history: Array<{ role: 'user' | 'assistant'; content: string; imageData: string | null }> = [];
     let formattedUserMsg: {

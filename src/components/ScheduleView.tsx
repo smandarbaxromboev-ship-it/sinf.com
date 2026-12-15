@@ -27,7 +27,7 @@ interface Props {
   selectedDay: number;
   onSelectDay: (day: number) => void;
   userRole: UserRole;
-  preferredLang: 'ru' | 'uz';
+  preferredLang: 'ru' | 'uz' | 'en';
   onToggleComplete: (lessonId: string) => Promise<void>;
   onOpenLessonHomework: (lesson: Lesson, overrideBook?: Book) => void;
   onAskAiForLesson: (lesson: Lesson) => void;
@@ -315,7 +315,7 @@ export const ScheduleView: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="bg-white/15 backdrop-blur-sm rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 sm:text-right sm:min-w-[210px]">
+          <div className="bg-white/15 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 sm:text-right sm:min-w-[210px]">
             <div className="text-[11px] sm:text-xs text-indigo-100 font-medium">{t.personalProgress}</div>
             <div className="text-sm sm:text-lg font-extrabold mt-0.5">
               {t.progressSummary(doneCount, totalCount, activeDayMeta.target)}

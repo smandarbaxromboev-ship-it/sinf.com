@@ -19,7 +19,7 @@ import {
 interface Props {
   books: Book[];
   activeGrade: number;
-  preferredLang: 'ru' | 'uz';
+  preferredLang: 'ru' | 'uz' | 'en';
   onSelectGrade?: (grade: number) => void;
   onOpenBook: (book: Book, targetBookPage?: number) => void;
   onUpdateBook: (
@@ -47,7 +47,9 @@ export const BooksCatalog: React.FC<Props> = ({
 }) => {
   const t = UI_TEXT[preferredLang];
   const [gradeFilter, setGradeFilter] = useState<number | 'all'>(activeGrade);
-  const [langFilter, setLangFilter] = useState<CatalogFilter>(preferredLang);
+  const [langFilter, setLangFilter] = useState<CatalogFilter>(
+    preferredLang === 'en' ? 'all' : preferredLang
+  );
   const [only2026, setOnly2026] = useState<boolean>(false);
   const [search, setSearch] = useState('');
   const [editingBook, setEditingBook] = useState<Book | null>(null);
@@ -65,7 +67,7 @@ export const BooksCatalog: React.FC<Props> = ({
   }, [activeGrade]);
 
   useEffect(() => {
-    setLangFilter(preferredLang);
+    setLangFilter(preferredLang === 'en' ? 'all' : preferredLang);
   }, [preferredLang]);
 
   const getLocalizedSubject = (b: Book) =>
@@ -414,8 +416,8 @@ export const BooksCatalog: React.FC<Props> = ({
       </div>
 
       {editingBook && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 safe-bottom shadow-2xl border-t sm:border border-slate-200 dark:border-slate-800 animate-sheet-up">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 safe-bottom shadow-xl border-t sm:border border-slate-200 dark:border-slate-800 animate-sheet-up">
             <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3" />
             <div className="flex items-start justify-between gap-3 mb-4">
               <div>

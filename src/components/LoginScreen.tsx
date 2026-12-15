@@ -211,7 +211,7 @@ export const LoginScreen: React.FC<Props> = ({
     <div className="min-h-[100dvh] bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 flex flex-col p-3 sm:p-4 safe-top safe-bottom">
       <div className="max-w-4xl w-full mx-auto flex items-center justify-end gap-2 pt-1 pb-2 sm:pb-3">
         {onChangeLang && (
-          <div className="flex items-center bg-white/10 backdrop-blur-md p-0.5 rounded-xl border border-white/15">
+          <div className="flex items-center bg-white/10 p-0.5 rounded-xl border border-white/15">
             <button
               type="button"
               onClick={() => onChangeLang('ru')}
@@ -229,6 +229,15 @@ export const LoginScreen: React.FC<Props> = ({
               }`}
             >
               O‘zb
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeLang('en')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                lang === 'en' ? 'bg-white text-slate-900 shadow-xs' : 'text-indigo-100 hover:text-white'
+              }`}
+            >
+              Eng
             </button>
           </div>
         )}
@@ -248,7 +257,7 @@ export const LoginScreen: React.FC<Props> = ({
         )}
       </div>
 
-      <div className="my-auto max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white dark:bg-slate-900 rounded-3xl shadow-2xl overflow-hidden border border-white/10">
+      <div className="my-auto max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white dark:bg-slate-900 rounded-3xl shadow-lg overflow-hidden border border-white/10">
         <div className="md:col-span-5 bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 p-5 sm:p-7 text-white flex flex-col justify-between gap-4 sm:gap-6">
           <div className="flex items-center justify-between">
             <BrandLogo size={42} withText light lang={lang} grade={selectedGrade} />

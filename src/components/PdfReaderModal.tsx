@@ -263,7 +263,7 @@ interface Props {
   initialBookPage: number;
   activeLesson: Lesson | null;
   allBooks: Book[];
-  lang: 'ru' | 'uz';
+  lang: 'ru' | 'uz' | 'en';
   darkMode?: boolean;
   onToggleDarkMode?: () => void;
   onClose: () => void;
@@ -1474,7 +1474,7 @@ export const PdfReaderModal: React.FC<Props> = ({
 
         {/* Мобильная нижняя панель кнопок после обводки рамки (никогда не уезжает за край экрана телефона!) */}
         {cropMode && cropRect && cropRect.w > 12 && cropRect.h > 12 && !dragAction && (
-          <div className="sm:hidden fixed inset-x-2.5 bottom-3 safe-bottom z-50 p-2 rounded-2xl bg-slate-900/95 backdrop-blur-md border border-white/15 shadow-2xl flex flex-wrap items-center justify-center gap-1.5 animate-sheet-up">
+          <div className="sm:hidden fixed inset-x-2.5 bottom-3 safe-bottom z-50 p-2 rounded-2xl bg-slate-900 border border-white/15 shadow-lg flex flex-wrap items-center justify-center gap-1.5 animate-sheet-up">
             {([
               ['explain', t.explainBtn, 'bg-indigo-600'],
               ['notebook_ready', t.notebookReadyBtn, 'bg-emerald-600'],
@@ -1515,9 +1515,9 @@ export const PdfReaderModal: React.FC<Props> = ({
           <>
             <div
               onClick={() => setAiPanelOpen(false)}
-              className="lg:hidden fixed inset-0 z-40 bg-slate-950/55 backdrop-blur-[1px]"
+              className="lg:hidden fixed inset-0 z-40 bg-slate-950/60"
             />
-            <div className="fixed lg:static inset-x-0 bottom-0 z-50 lg:z-auto w-full lg:w-[450px] xl:w-[500px] h-[78dvh] sm:h-[70dvh] lg:h-auto rounded-t-3xl lg:rounded-none bg-white dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 shadow-2xl safe-bottom animate-sheet-up">
+            <div className="fixed lg:static inset-x-0 bottom-0 z-50 lg:z-auto w-full lg:w-[450px] xl:w-[500px] h-[78dvh] sm:h-[70dvh] lg:h-auto rounded-t-3xl lg:rounded-none bg-white dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 shadow-xl safe-bottom animate-sheet-up">
               <div className="lg:hidden pt-2 bg-gradient-to-r from-indigo-50 to-violet-50 dark:from-indigo-950/60 dark:to-violet-950/60 rounded-t-3xl">
                 <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto" />
               </div>

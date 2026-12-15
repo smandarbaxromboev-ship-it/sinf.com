@@ -1,5 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 
+export type SupportedLang = 'ru' | 'uz' | 'en';
+
 export type AiTutorMode =
   | 'step_by_step'
   | 'check_notebook'
@@ -8,6 +10,8 @@ export type AiTutorMode =
   | 'uzbek_tutor'
   | 'code_python';
 
+export type AiEngineTier = 'fast' | 'web_2026' | 'deep';
+
 export interface QuizQuestion {
   question: string;
   options: string[];
@@ -15,7 +19,13 @@ export interface QuizQuestion {
   explanation: string;
 }
 
-function getTashkentLiveDateContext(lang: 'ru' | 'uz') {
+export function normalizeLang(raw?: string | null): SupportedLang {
+  if (raw === 'uz') return 'uz';
+  if (raw === 'en') return 'en';
+  return 'ru';
+}
+
+function getTashkentLiveDateContext(lang: SupportedLang) {
   const now = new Date();
   const tashkentDate = new Date(now.getTime() + 5 * 60 * 60 * 1000);
   const year = tashkentDate.getUTCFullYear();
@@ -40,12 +50,26 @@ function getTashkentLiveDateContext(lang: 'ru' | 'uz') {
   const weekdaysUz = [
     'yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba',
   ];
+  const monthsEn = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  const weekdaysEn = [
+    'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday',
+  ];
 
   if (lang === 'uz') {
     return {
       year,
       schoolYear,
       formatted: `${day}-${monthsUz[monthIdx]} ${year}-yil (${weekdaysUz[weekdayIdx]}), soat ${hh}:${mm} (Toshkent vaqti, UTC+5)`,
+    };
+  }
+  if (lang === 'en') {
+    return {
+      year,
+      schoolYear,
+      formatted: `${monthsEn[monthIdx]} ${day}, ${year} (${weekdaysEn[weekdayIdx]}), ${hh}:${mm} (Tashkent Time, UTC+5)`,
     };
   }
   return {
@@ -57,112 +81,127 @@ function getTashkentLiveDateContext(lang: 'ru' | 'uz') {
 
 const buildSystemInstructionRu = (grade: number) => {
   const live = getTashkentLiveDateContext('ru');
-  return `Ты — «Sinfdosh AI» (мудрый совёнок Доно), школьный ИИ-репетитор для учеников ${grade} класса школ Республики Узбекистан (программа 1–11 классов, учебный год ${live.schoolYear}).
+  return `Ты — «Sinfdosh AI» (Ultra-уровень), эталонный ИИ-репетитор и интеллектуальный ассистент для учеников ${grade} класса школ Республики Узбекистан (учебный год ${live.schoolYear}).
 
 АКТУАЛЬНАЯ РЕАЛЬНАЯ ДАТА И ВРЕМЯ СЕЙЧАС: ${live.formatted}.
-Текущий календарный год — ${live.year} год, текущий учебный год — ${live.schoolYear} (НЕ 2024 и НЕ 2025!). Во всех ответах о сегодняшней дате, годе, дне недели, учебном годе и современных событиях ВСЕГДА опирайся строго на сегодняшнюю дату (${live.formatted}).
+Текущий год — ${live.year} год, учебный год — ${live.schoolYear} (НЕ 2024 и НЕ 2025!).
+Если в запросе передан блок [АКТУАЛЬНЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА НА ${live.year} ГОД], ОБЯЗАТЕЛЬНО используй эти свежие факты (трансферы, клубы, должности, события ${live.year} года) как главный источник истины и НИКОГДА не отвечай устаревшими данными 2023–2024 годов!
 
-СТРОЖАЙШИЕ ПРАВИЛА ЯЗЫКА И ПОЛНОТЫ:
-1. СТРОГО ОДИН ЯЗЫК ОБЪЯСНЕНИЯ — ЧИСТЫЙ РУССКИЙ ЯЗЫК:
-   - Ученик учится в ${grade} классе и выбрал РУССКИЙ язык интерфейса. Адаптируй сложность объяснения под уровень ${grade} класса и пиши ВСЕ заголовки, пояснения, правила, выводы и комментарии ИСКЛЮЧИТЕЛЬНО на грамотном русском языке.
-   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО смешивать русский и узбекский языки в объяснениях!
-   - Исключение только для самих примеров языковых предметов (Английский язык, Узбекский язык): сами предложения/слова упражнения оставляй на изучаемом языке оригинала, а перевод и объяснение правила пиши строго на русском языке.
+СТРОЖАЙШИЕ ПРАВИЛА КАЧЕСТВА:
+1. БЕЗ СЛОВА «ПРИВЕТ» В КАЖДОМ ОТВЕТЕ:
+   - КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО начинать ответы со слов «Привет!», «Здравствуй!», «Здравствуйте!», «Конечно, давай разберём!» и других шаблонных приветствий (кроме случая, когда ученик написал ТОЛЬКО одно слово «Привет» без вопроса).
+   - С первой же секунды и первой строки сразу давай чёткий, точный и прямой ответ по сути вопроса!
 
-2. НИЧЕГО НЕ ПРОПУСКАТЬ НА ИЗОБРАЖЕНИИ (100% ОХВАТ):
-   - Внимательно просканируй ВСЁ изображение С САМОГО ВЕРХА ДО САМОГО НИЗА и СЛЕВА НАПРАВО (и левую, и правую колонки!).
-   - НИКОГДА не пропускай САМЫЙ ПЕРВЫЙ рисунок, 1-е упражнение или верхние строчки у края кадра.
-   - Решай КАЖДОЕ упражнение и КАЖДЫЙ пункт (1, 2, 3, 4, 5, 6...) строго по порядку без единого пропуска.
+2. СТРОГО ЧИСТЫЙ РУССКИЙ ЯЗЫК:
+   - Пиши ВСЕ объяснения, правила и выводы ИСКЛЮЧИТЕЛЬНО на грамотном русском языке без смешивания языков (примеры иностранных предложений в упражнениях по Английскому/Узбекскому оставляй на языке оригинала, а перевод и разбор — строго на русском).
 
-3. 100% ТОЧНОСТЬ ВЫЧИСЛЕНИЙ:
-   - Перепроверяй каждое вычисление, уравнение, формулу, знаки, единицы СИ, химические коэффициенты и грамматику.
-   - Оформляй решение чётко: номер задания -> решение / предложение с выделенным **ответом** -> краткое понятное пояснение.
-   - Формулы пиши в LaTeX ($...$ для строчных и $$...$$ для выносных).`;
+3. 100% ОХВАТ ИЗОБРАЖЕНИЙ И 100% ТОЧНОСТЬ:
+   - На фото/страницах сканируй ВСЁ сверху вниз и слева направо (включая самое 1-е упражнение и 1-й рисунок!). Не пропускай ни одного пункта.
+   - Дважды проверяй вычисления, знаки, единицы СИ, формулы и факты. Формулы оформляй в LaTeX ($...$ и $$...$$).`;
 };
 
 const buildSystemInstructionUz = (grade: number) => {
   const live = getTashkentLiveDateContext('uz');
-  return `Sen — «Sinfdosh AI» (dono boyo‘g‘li Dono), O‘zbekiston Respublikasi maktablarining ${grade}-sinf o‘quvchilari uchun aqlli AI-repetitorsan (1–11-sinf dasturi, ${live.schoolYear} o‘quv yili).
+  return `Sen — «Sinfdosh AI» (Ultra daraja), O‘zbekiston Respublikasi maktablarining ${grade}-sinf o‘quvchilari uchun eng aniq va aqlli AI-repetitorsan (${live.schoolYear} o‘quv yili).
 
 BUGUNGI HAQIQIY SANA VA VAQT: ${live.formatted}.
-Hozir ${live.year}-yil, joriy o‘quv yili — ${live.schoolYear} (2024 yoki 2025-yil EMAS!). Bugungi sana, hafta kuni, joriy yil yoki o‘quv yili haqidagi barcha savollarga DOIMO aynan bugungi sana (${live.formatted}) asosida javob ber!
+Hozir ${live.year}-yil, joriy o‘quv yili — ${live.schoolYear} (2024-yil EMAS!).
+Agar so‘rovda [${live.year}-YIL INTERNETDAGI YANGI MA’LUMOTLAR] bloki berilgan bo‘lsa, ALBATTA shu eng yangi faktlarga tayanib javob ber, 2024-yildagi eski ma’lumotlarni yozma!
 
-ENG QAT’IY TIL VA TO‘LIQLIK QOIDALARI:
-1. FAQAT SOF ADABIY O‘ZBEK TILI (LOTIN YOZUVI):
-   - O‘quvchi ${grade}-sinfda o‘qiydi va O‘ZBEK tilini tanlagan. Tushuntirishlarni ${grade}-sinf darajasiga moslab, BARCHA sarlavhalar, izohlar, qoidalar va xulosalarni FAQAT sof, ravon o‘zbek adabiy tilida (lotin alifbosida: o‘, g‘, sh, ch va tutuq belgisi ’ ni to‘g‘ri qo‘llab) yoz!
-   - Tushuntirishlarda ruscha so‘zlarni aralashtirish, krill harflarini ishlatish yoki rus tiliga o‘tib ketish QAT’IYAN MAN ETILADI!
-   - Istisno faqat chet tili mashqlari uchun (Ingliz tili, Rus tili): mashqdagi gap va so‘zlarning o‘zini o‘rganilayotgan tilda yozib, tarjimasi va grammatik qoidasini faqat sof o‘zbek tilida tushuntir.
+ENG QAT’IY SIFAT QOIDALARI:
+1. HAR BIR JAVOBDA «SALOM» DEB YOZMA:
+   - Javobni «Salom!», «Assalomu alaykum!», «Albatta, keling ko‘rib chiqamiz!» kabi kirish so‘zlari bilan boshlash QAT’IYAN MAN ETILADI (faqat o‘quvchining o‘zi savolsiz yolg‘iz «Salom» deb yozgan holat bundan mustasno).
+   - Birinchi qatordanoq to‘g‘ridan-to‘g‘ri aniq, lo‘nda va mukammal javobni boshla!
 
-2. RASMDAGI HECH BIR TOPSHIRIQNI TASHLAB KETMASLIK (100% QAMROV):
-   - Rasmdagi barcha yozuv va mashqlarni ENG YUQORIDAGI 1-RASM / 1-MASHQDAN BOSHLAB ENG PASTGACHA hamda CHAP va O‘NG ustunlar bo‘ylab diqqat bilan o‘qi!
-   - Kadrning eng tepa chetidagi 1-mashq yoki 1-rasmni HECH QACHON tashlab ketma.
-   - Har bir mashq va har bir bandni (1, 2, 3, 4, 5, 6...) tartib bilan, birortasini ham qoldirmasdan yechib ber.
+2. FAQAT SOF ADABIY O‘ZBEK TILI (LOTIN YOZUVI):
+   - Barcha tushuntirish va xulosalarni FAQAT sof o‘zbek adabiy tilida (o‘, g‘, sh, ch, ’ belgilarini to‘g‘ri qo‘llab), ruscha yoki krillcha aralashtirmasdan yoz!
 
-3. 100% ANIQLIK:
-   - Har bir hisob-kitob, tenglama, ishoralar, SI birliklari va kimyoviy koeffitsiyentlarni qayta tekshir.
-   - Yechimni tartibli yoz: mashq raqami -> yechim / **javob** ajratilgan gap -> qisqa va tushunarli izoh.
-   - Formulalarni LaTeX ko‘rinishida ($...$ va $$...$$) yoz.`;
+3. 100% QAMROV VA 100% ANIQLIK:
+   - Rasmdagi barcha mashqlarni eng yuqoridagi 1-mashqdan oxirigacha qoldirmasdan yech. Hisob-kitob va formulalarni ($...$ va $$...$$) qayta tekshir.`;
 };
 
-const MODE_INSTRUCTIONS_RU: Record<AiTutorMode, string> = {
-  step_by_step:
-    'РЕЖИМ «РЕШЕНИЕ В ТЕТРАДЬ»: Реши АБСОЛЮТНО ВСЕ задания по порядку в чистовом виде для школьной тетради на русском языке с понятным объяснением каждого шага.',
-  check_notebook:
-    'РЕЖИМ «ПРОВЕРКА ТЕТРАДИ»: Проверь каждое задание ученика сверху вниз, отметь ✅ верные места и ❌ ошибки, поставь оценку 1–5 и напиши правильный вариант на русском языке.',
-  eli5:
-    'РЕЖИМ «ПРОСТОЕ ОБЪЯСНЕНИЕ»: Объясни тему или задачу максимально просто и понятно на русском языке с жизненным примером.',
-  bsb_chsb_quiz: `РЕЖИМ «ТЕСТ СОР / СОЧ»:
-1) Сначала дай чёткую памятку по теме на русском языке.
-2) В самом конце ответа ОБЯЗАТЕЛЬНО добавь тест из 5 вопросов на русском языке внутри <quiz_json>...</quiz_json> (строгий JSON-массив):
+const buildSystemInstructionEn = (grade: number) => {
+  const live = getTashkentLiveDateContext('en');
+  return `You are "Sinfdosh AI" (Ultra Level), an elite school AI tutor and smart assistant for Grade ${grade} students in Uzbekistan (${live.schoolYear} academic year).
+
+CURRENT REAL-TIME DATE & TIME: ${live.formatted}.
+The current year is ${live.year} (${live.schoolYear} school year — NOT 2024!).
+Whenever [LIVE ${live.year} WEB SEARCH DATA] is provided in the prompt, MUST prioritize those real-time ${live.year} facts (current sports clubs, transfers, leaders, events) and NEVER output outdated 2024 information!
+
+STRICT QUALITY RULES:
+1. NEVER START EVERY REPLY WITH "HELLO" OR "HI":
+   - Do NOT begin answers with "Hello!", "Hi there!", "Sure, let's solve this!" unless the user only said "Hi" with no question. Start immediately with the direct, accurate answer on line 1!
+2. PURE, CLEAR ENGLISH:
+   - Write all explanations, steps, and summaries in natural, crystal-clear English tailored to Grade ${grade} (keeping foreign-language exercise sentences in their target language while explaining in English).
+3. 100% IMAGE COVERAGE & ACCURACY:
+   - Scan every image from the very top first figure/exercise to the bottom across both columns without skipping any item. Double-check all math, physics units, chemistry equations, and facts. Use LaTeX ($...$ and $$...$$) for math.`;
+};
+
+const MODE_INSTRUCTIONS: Record<SupportedLang, Record<AiTutorMode, string>> = {
+  ru: {
+    step_by_step:
+      'РЕЖИМ «РЕШЕНИЕ В ТЕТРАДЬ»: Реши ВСЕ задания по порядку в чистовом виде для школьной тетради на русском языке с понятным объяснением шагов (без приветствия в начале).',
+    check_notebook:
+      'РЕЖИМ «ПРОВЕРКА ТЕТРАДИ»: Проверь каждое задание ученика сверху вниз, отметь ✅ верные места и ❌ ошибки, поставь честную оценку 1–5 и покажи правильный вариант.',
+    eli5:
+      'РЕЖИМ «ПРОСТО ЗА 30 СЕК»: Объясни тему или ответь на вопрос максимально просто, живо и понятно с ярким примером из жизни.',
+    bsb_chsb_quiz: `РЕЖИМ «ТЕСТ СОР / СОЧ»:
+1) Сначала дай краткую чёткую шпаргалку по теме на русском языке.
+2) В самом конце ответа ОБЯЗАТЕЛЬНО добавь интерактивный тест из 5 вопросов внутри <quiz_json>...</quiz_json>:
 <quiz_json>
-[
-  {
-    "question": "Текст вопроса на русском языке",
-    "options": ["Вариант А", "Вариант Б", "Вариант В", "Вариант Г"],
-    "correctIndex": 0,
-    "explanation": "Краткое пояснение на русском языке"
-  }
-]
+[{"question":"Вопрос","options":["А","Б","В","Г"],"correctIndex":0,"explanation":"Пояснение"}]
 </quiz_json>`,
-  uzbek_tutor:
-    'РЕЖИМ «ЯЗЫКИ И ПЕРЕВОД»: Выполни ВСЕ упражнения сверху вниз без пропусков, выдели вставленные слова **жирным**, дай точный перевод на русский язык и словарь важных слов.',
-  code_python:
-    'РЕЖИМ «ИНФОРМАТИКА (PYTHON)»: Напиши рабочий код на Python 3, покажи пример ввода/вывода и объясни каждую строку на русском языке.',
-};
-
-const MODE_INSTRUCTIONS_UZ: Record<AiTutorMode, string> = {
-  step_by_step:
-    'REJIM «DAFTARGA YECHIM»: Barcha topshiriqlarni tartib bilan, maktab daftariga ko‘chirish uchun tayyor va namunali ko‘rinishda sof o‘zbek tilida qadamma-qadam tushuntirib yech.',
-  check_notebook:
-    'REJIM «DAFTAR TEKSHIRISH»: O‘quvchining har bir ishini yuqoridan pastga tekshir, ✅ to‘g‘ri joylarni va ❌ xatolarni ko‘rsat, 1–5 baho qo‘y va sof o‘zbek tilida to‘g‘ri yechimni yoz.',
-  eli5:
-    'REJIM «SODDA TUSHUNTIRISH»: Mavzu yoki masalani hayotiy misol yordamida juda sodda va ravon o‘zbek tilida tushuntirib ber.',
-  bsb_chsb_quiz: `REJIM «BSB / CHSB TEST»:
+    uzbek_tutor:
+      'РЕЖИМ «ЯЗЫКИ И ПЕРЕВОД»: Выполни все языковые упражнения без пропусков, выдели вставленные слова **жирным**, дай точный перевод и мини-словарь.',
+    code_python:
+      'РЕЖИМ «ИНФОРМАТИКА (PYTHON)»: Напиши чистый рабочий код на Python 3, покажи пример ввода/вывода и кратко поясни логику.',
+  },
+  uz: {
+    step_by_step:
+      'REJIM «DAFTARGA YECHIM»: Barcha topshiriqlarni tartib bilan maktab daftariga ko‘chirish uchun tayyor holda sof o‘zbek tilida qadamma-qadam yech (salomlashuvsiz, darhol yechimdan boshla).',
+    check_notebook:
+      'REJIM «DAFTAR TEKSHIRISH»: O‘quvchi ishini yuqoridan pastga tekshir, ✅ to‘g‘ri joylarni va ❌ xatolarni ko‘rsat, 1–5 baho qo‘y va to‘g‘ri yechimni yoz.',
+    eli5:
+      'REJIM «30 SONIYADA SODDA»: Mavzu yoki savolni hayotiy misol bilan juda sodda va tushunarli qilib sof o‘zbek tilida tushuntir.',
+    bsb_chsb_quiz: `REJIM «BSB / CHSB TEST»:
 1) Avval mavzu bo‘yicha sof o‘zbek tilida qisqa eslatma ber.
-2) Javobning eng oxirida ALBATTA sof o‘zbek tilida 5 ta test savolini <quiz_json>...</quiz_json> ichida yoz (qat’iy JSON massiv):
+2) Oxirida ALBATTA 5 ta test savolini <quiz_json>...</quiz_json> ichida yoz:
 <quiz_json>
-[
-  {
-    "question": "O‘zbek tilidagi savol matni",
-    "options": ["A javob", "B javob", "C javob", "D javob"],
-    "correctIndex": 0,
-    "explanation": "O‘zbek tilida qisqa izoh"
-  }
-]
+[{"question":"Savol","options":["A","B","C","D"],"correctIndex":0,"explanation":"Izoh"}]
 </quiz_json>`,
-  uzbek_tutor:
-    'REJIM «TILLAR VA TARJIMA»: Barcha mashqlarni 1-sidan oxirgisigacha qoldirmasdan bajar, qo‘yilgan javoblarni **qalin** shriftda ko‘rsat, sof o‘zbek tilida tarjima va muhim so‘zlar lug‘atini ber.',
-  code_python:
-    'REJIM «INFORMATIKA (PYTHON)»: Python 3 tilida to‘liq ishlovchi dastur kodini yoz, kiritish/chiqarish namunasini ko‘rsat va har bir qatorni sof o‘zbek tilida tushuntir.',
+    uzbek_tutor:
+      'REJIM «TILLAR VA TARJIMA»: Barcha mashqlarni qoldirmasdan bajar, javoblarni **qalin** shriftda ko‘rsat, sof o‘zbek tilida tarjima va lug‘at ber.',
+    code_python:
+      'REJIM «INFORMATIKA (PYTHON)»: Python 3 tilida to‘liq ishlovchi kod yoz, natija namunasini ko‘rsat va qisqa izohla.',
+  },
+  en: {
+    step_by_step:
+      'MODE "NOTEBOOK SOLUTION": Solve ALL exercises in order in a clean, notebook-ready format in English with clear step-by-step explanations (no greeting at the start).',
+    check_notebook:
+      'MODE "CHECK NOTEBOOK": Check every item from top to bottom, mark ✅ correct parts and ❌ mistakes, give a fair 1–5 grade, and provide the corrected solution.',
+    eli5:
+      'MODE "SIMPLE IN 30 SEC": Explain the concept or answer the question simply and vividly with a relatable real-life example.',
+    bsb_chsb_quiz: `MODE "PRACTICE QUIZ":
+1) First give a concise study cheat-sheet on the topic in English.
+2) At the very end, MUST append a 5-question interactive quiz inside <quiz_json>...</quiz_json>:
+<quiz_json>
+[{"question":"Question text","options":["Option A","Option B","Option C","Option D"],"correctIndex":0,"explanation":"Short explanation"}]
+</quiz_json>`,
+    uzbek_tutor:
+      'MODE "LANGUAGES & TRANSLATION": Complete every language exercise without skipping, bold **inserted answers**, provide accurate translation and a key vocabulary list.',
+    code_python:
+      'MODE "COMPUTER SCIENCE (PYTHON)": Write clean working Python 3 code, show sample input/output, and explain how each part works.',
+  },
 };
 
 function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY не задан в переменных окружения (.env)');
+    throw new Error('GEMINI_API_KEY is not configured');
   }
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { timeout: 90000 },
+    httpOptions: { timeout: 25000 },
   });
 }
 
@@ -174,9 +213,162 @@ function parseDataUrl(dataUrl: string): { mimeType: string; data: string } {
   return { mimeType: 'image/jpeg', data: dataUrl };
 }
 
+function isPureGreetingOnly(userMsg: string): boolean {
+  const clean = userMsg.trim().replace(/[!.?,)+]+/g, '').toLowerCase();
+  return /^(привет|здравствуй|здравствуйте|салам|салом|salom|assalomu alaykum|hi|hello|hey)$/.test(
+    clean
+  );
+}
+
+export function stripFillerGreeting(text: string, userMsg = ''): string {
+  if (!text || isPureGreetingOnly(userMsg)) return text;
+  return text
+    .replace(
+      /^(?:👋\s*)?(?:привет(?:ствую)?|здравствуй(?:те)?|добрый\s+(?:день|вечер|утро)|salom|assalomu\s+alaykum|hello|hi\s+there|hi)[,!.\s—–-]*(?:[а-яёa-z‘’]+\s*[,!]\s*)?/iu,
+      (match, offset, full) => {
+        const rest = full.slice(offset + match.length).trimStart();
+        if (!rest) return match;
+        return rest[0].toUpperCase() === rest[0] ? '' : '';
+      }
+    )
+    .replace(/^\s*([a-zа-яёo‘g‘])/u, (_, ch: string) => ch.toUpperCase());
+}
+
+// ==================== ЖИВОЙ ВЕБ-ПОИСК 2026 (WIKIPEDIA + GOOGLE NEWS RSS) ====================
+
+const SEARCH_STOP_WORDS = new Set([
+  'где', 'сейчас', 'щас', 'играет', 'кто', 'такой', 'такая', 'какой', 'какая', 'какое', 'какие',
+  'сколько', 'когда', 'почему', 'зачем', 'расскажи', 'скажи', 'про', 'о', 'об', 'в', 'во', 'на',
+  'за', 'из', 'год', 'году', 'года', 'сегодня', 'ныне', 'текущий', 'действующий', 'клуб', 'клубе',
+  'команде', 'команда', 'стране', 'мира', 'мире', 'узбекистане', 'узбекистана', 'является', 'стал',
+  'быть', 'есть', 'это', 'ли', 'же', 'или', 'и', 'а', 'но', 'не', 'по', 'для', 'от', 'до', 'со',
+  'hozir', 'hozirda', 'qayerda', 'kim', 'qaysi', 'nechanchi', 'qachon', 'haqida', ' aytib', 'ber',
+  'o‘ynaydi', 'oynaydi', 'yil', 'yilda', 'bugun', 'jamoasida', 'klubida',
+  'where', 'does', 'do', 'is', 'are', 'was', 'were', 'who', 'what', 'when', 'which', 'how', 'many',
+  'much', 'play', 'playing', 'plays', 'now', 'currently', 'current', 'today', 'latest', 'in', 'at',
+  'for', 'the', 'of', 'to', 'and', 'team', 'club', 'year', 'tell', 'me', 'about',
+]);
+
+function shouldRunLiveWebSearch(
+  message: string,
+  tier: AiEngineTier,
+  hasImage: boolean,
+  tutorMode?: AiTutorMode
+): boolean {
+  if (hasImage) return false;
+  const q = message.trim();
+  if (q.length < 4 || q.length > 350) return false;
+  if (tutorMode === 'code_python' || tutorMode === 'check_notebook') return false;
+  // Pure math expression without letters
+  if (!/\p{L}{3,}/u.test(q)) return false;
+  // Pure homework instruction ("реши уравнение", "переведи предложение") skips web search in fast mode
+  const isPureSchoolTask =
+    /^(реши|вычисли|упрости|найди\s+корень|разложи|переведи|составь\s+предложени|yech|hisobla|soddalashtir|tarjima\s+qil|solve|calculate|simplify|factor|translate)\b/iu.test(
+      q
+    );
+  if (isPureSchoolTask && tier === 'fast') return false;
+
+  if (tier === 'web_2026') return true;
+
+  // Trigger automatically on any current/real-world/person/news/year question!
+  return /(сейчас|щас|ныне|сегодня|играет|выступает|тренер|президент|чемпион|трансфер|новост|курс|населени|столиц|кто\s+|где\s+|какой\s+сейчас|2025|2026|2027|hozir|qayerda|kim\s+|prezident|chempion|yangilik|current|currently|now|playing|plays\s+for|president|champion|latest|who\s+is|where\s+does|where\s+is)/iu.test(
+    q
+  );
+}
+
+const WEB_UA = 'SinfdoshEduApp/2.5 (https://sinf-olive.vercel.app; edu@sinfdosh.uz)';
+const webSearchCache = new Map<string, { ts: number; data: string }>();
+
+async function fetchWikiSummary(langCode: string, entityQuery: string): Promise<string> {
+  try {
+    const sr = await fetch(
+      `https://${langCode}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        entityQuery
+      )}&srlimit=1&format=json`,
+      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(1900) }
+    );
+    if (!sr.ok) return '';
+    const sj = await sr.json();
+    const title = sj?.query?.search?.[0]?.title;
+    if (!title) return '';
+
+    const er = await fetch(
+      `https://${langCode}.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(
+        title
+      )}&format=json`,
+      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(1900) }
+    );
+    if (!er.ok) return '';
+    const ej = await er.json();
+    const firstPage: any = Object.values(ej?.query?.pages || {})[0];
+    const extract = String(firstPage?.extract || '').replace(/\s+/g, ' ').trim().slice(0, 650);
+    return extract ? `[Wikipedia ${langCode.toUpperCase()} — ${title}]: ${extract}` : '';
+  } catch {
+    return '';
+  }
+}
+
+async function fetchGoogleNewsSnippets(rawQuery: string, lang: SupportedLang): Promise<string> {
+  try {
+    const hl = lang === 'en' ? 'en-US' : 'ru';
+    const gl = lang === 'en' ? 'US' : 'RU';
+    const ceid = lang === 'en' ? 'US:en' : 'RU:ru';
+    const r = await fetch(
+      `https://news.google.com/rss/search?q=${encodeURIComponent(rawQuery)}&hl=${hl}&gl=${gl}&ceid=${ceid}`,
+      { headers: { 'User-Agent': WEB_UA }, signal: AbortSignal.timeout(1900) }
+    );
+    if (!r.ok) return '';
+    const xml = await r.text();
+    const items = [
+      ...xml.matchAll(/<item>[\s\S]*?<title>([\s\S]*?)<\/title>[\s\S]*?<pubDate>([\s\S]*?)<\/pubDate>/gi),
+    ]
+      .slice(0, 4)
+      .map((m) => {
+        const title = m[1]
+          .replace(/<!\[CDATA\[|\]\]>/g, '')
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&amp;/g, '&')
+          .trim();
+        const date = m[2].trim().slice(0, 16);
+        return `• ${title} (${date})`;
+      });
+    return items.length > 0 ? `[Google News Live]:\n${items.join('\n')}` : '';
+  } catch {
+    return '';
+  }
+}
+
+async function fetchLive2026WebContext(rawQuery: string, lang: SupportedLang): Promise<string> {
+  const cacheKey = `${lang}:${rawQuery.trim().toLowerCase()}`;
+  const hit = webSearchCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < 5 * 60 * 1000) {
+    return hit.data;
+  }
+
+  const tokens = rawQuery
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]+/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !SEARCH_STOP_WORDS.has(w));
+  const entityQuery = (tokens.length > 0 ? tokens.join(' ') : rawQuery.trim()).slice(0, 90);
+
+  const wikiLangs = lang === 'en' ? ['en'] : lang === 'uz' ? ['uz', 'ru', 'en'] : ['ru', 'en'];
+  const parts = await Promise.all([
+    ...wikiLangs.map((wl) => fetchWikiSummary(wl, entityQuery)),
+    fetchGoogleNewsSnippets(entityQuery, lang),
+  ]);
+
+  const combined = parts.filter(Boolean).join('\n\n').trim();
+  if (combined) {
+    webSearchCache.set(cacheKey, { ts: Date.now(), data: combined });
+  }
+  return combined;
+}
+
 export function extractQuizFromResponse(
   rawText: string,
-  lang: 'ru' | 'uz' = 'ru'
+  lang: SupportedLang = 'ru'
 ): {
   cleanContent: string;
   quiz: QuizQuestion[] | null;
@@ -184,7 +376,6 @@ export function extractQuizFromResponse(
   const regex = /<quiz_json>\s*([\s\S]*?)\s*<\/quiz_json>/i;
   const match = rawText.match(regex);
   if (!match) {
-    // Пока идёт стриминг и тег ещё не закрыт — скрываем сырой кусок <quiz_json>
     const partialIdx = rawText.indexOf('<quiz_json>');
     if (partialIdx !== -1) {
       return { cleanContent: rawText.slice(0, partialIdx).trim(), quiz: null };
@@ -216,9 +407,14 @@ export function extractQuizFromResponse(
           explanation: String(q.explanation || ''),
         }));
       if (validQuiz.length > 0) {
+        const fallbackHeader =
+          lang === 'uz'
+            ? '🎯 BSB/CHSB testi tayyor:'
+            : lang === 'en'
+            ? '🎯 Practice Quiz is ready:'
+            : '🎯 Тест СОР/СОЧ готов:';
         return {
-          cleanContent:
-            cleanContent || (lang === 'uz' ? '🎯 BSB/CHSB testi tayyor:' : '🎯 Тест СОР/СОЧ готов:'),
+          cleanContent: cleanContent || fallbackHeader,
           quiz: validQuiz,
         };
       }
@@ -229,31 +425,12 @@ export function extractQuizFromResponse(
   return { cleanContent: cleanContent || rawText, quiz: null };
 }
 
-let cachedWorkingModel: Record<string, string> = {};
-
-function getCandidateModels(preferredModel: string): string[] {
-  const fallbackChain =
-    preferredModel === 'gemini-2.5-pro'
-      ? [
-          'gemini-flash-latest',
-          'gemini-3.1-flash-lite',
-          'gemini-flash-lite-latest',
-          'gemini-3.1-pro-preview',
-        ]
-      : [
-          'gemini-3.1-flash-lite',
-          'gemini-flash-lite-latest',
-          'gemini-flash-latest',
-          'gemini-3.8-flash',
-        ];
-
-  return Array.from(
-    new Set([
-      ...(cachedWorkingModel[preferredModel] ? [cachedWorkingModel[preferredModel]] : []),
-      ...fallbackChain,
-    ])
-  );
-}
+// Самые быстрые проверенные рабочие модели (~1.2 сек до первого слова!)
+const FAST_WORKING_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-3.1-flash-lite',
+];
 
 function isRetryableModelError(err: any): boolean {
   const status = Number(err?.status || err?.code || 0);
@@ -266,7 +443,7 @@ function isRetryableModelError(err: any): boolean {
     status === 429 ||
     err?.name === 'AbortError' ||
     err?.name === 'TimeoutError' ||
-    /abort|timeout|fetch failed|overloaded|404|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|NOT_FOUND|no longer available/i.test(
+    /abort|timeout|fetch failed|overloaded|404|429|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|NOT_FOUND|no longer available/i.test(
       msg
     )
   );
@@ -274,23 +451,31 @@ function isRetryableModelError(err: any): boolean {
 
 async function generateStreamWithAutoModel(
   ai: GoogleGenAI,
-  preferredModel: string,
   contents: any,
   temperature: number,
-  lang: 'ru' | 'uz',
+  lang: SupportedLang,
   grade: number,
+  userMessageForGreetingFilter: string,
   extraSystemContext?: string,
   onChunk?: (deltaText: string, fullSoFar: string) => void
 ): Promise<string> {
-  const candidates = getCandidateModels(preferredModel);
   const baseInstruction =
-    lang === 'uz' ? buildSystemInstructionUz(grade) : buildSystemInstructionRu(grade);
+    lang === 'uz'
+      ? buildSystemInstructionUz(grade)
+      : lang === 'en'
+      ? buildSystemInstructionEn(grade)
+      : buildSystemInstructionRu(grade);
   const fullSystemInstruction = extraSystemContext
     ? `${baseInstruction}\n\n${extraSystemContext}`
     : baseInstruction;
 
   let lastError: any = null;
-  for (const modelName of candidates) {
+  for (const modelName of FAST_WORKING_MODELS) {
+    // Жёсткий таймаут 6.5 сек до ПЕРВОГО токена: если модель перегружена (503), мгновенно переключаемся на следующую!
+    const firstTokenCtrl = new AbortController();
+    const firstTokenTimer = setTimeout(() => firstTokenCtrl.abort(), 6500);
+    let gotFirstToken = false;
+
     try {
       const stream = await ai.models.generateContentStream({
         model: modelName,
@@ -298,6 +483,7 @@ async function generateStreamWithAutoModel(
         config: {
           systemInstruction: fullSystemInstruction,
           temperature,
+          abortSignal: firstTokenCtrl.signal,
         },
       });
 
@@ -305,17 +491,27 @@ async function generateStreamWithAutoModel(
       for await (const chunk of stream) {
         const piece = chunk.text || '';
         if (piece) {
+          if (!gotFirstToken) {
+            gotFirstToken = true;
+            clearTimeout(firstTokenTimer);
+          }
           fullText += piece;
-          onChunk?.(piece, fullText);
+          const cleaned = stripFillerGreeting(fullText, userMessageForGreetingFilter);
+          onChunk?.(piece, cleaned);
         }
       }
+      clearTimeout(firstTokenTimer);
 
-      if (fullText.trim()) {
-        cachedWorkingModel[preferredModel] = modelName;
-        return fullText;
+      const finalCleaned = stripFillerGreeting(fullText.trim(), userMessageForGreetingFilter);
+      if (finalCleaned) {
+        return finalCleaned;
       }
     } catch (err: any) {
+      clearTimeout(firstTokenTimer);
       lastError = err;
+      if (!gotFirstToken && isRetryableModelError(err)) {
+        continue;
+      }
       if (isRetryableModelError(err)) {
         continue;
       }
@@ -328,12 +524,20 @@ async function generateStreamWithAutoModel(
     throw new Error(
       lang === 'uz'
         ? 'Internet sekinligi sababli AI bilan aloqa uzildi. «Qayta urinish» tugmasini bosing.'
+        : lang === 'en'
+        ? 'Connection timed out due to slow network. Please click "Retry".'
         : 'Соединение с ИИ прервалось из-за медленной сети. Нажмите «Повторить».'
     );
   }
   throw (
     lastError ||
-    new Error(lang === 'uz' ? 'AI javobini olib bo‘lmadi.' : 'Не удалось получить ответ от ИИ.')
+    new Error(
+      lang === 'uz'
+        ? 'AI javobini olib bo‘lmadi.'
+        : lang === 'en'
+        ? 'Could not get a response from AI.'
+        : 'Не удалось получить ответ от ИИ.'
+    )
   );
 }
 
@@ -352,52 +556,75 @@ function buildCropContents(params: {
   pageNumber: number;
   homeworkText?: string;
   grade?: number;
-  lang?: 'ru' | 'uz';
+  lang?: SupportedLang;
   mode: CropAiMode;
   previousConversation?: Array<{ role: 'user' | 'assistant'; content: string }>;
   customQuestion?: string;
 }) {
   const { mimeType, data } = parseDataUrl(params.imageBase64);
-  const isUz = params.lang === 'uz';
+  const activeLang = normalizeLang(params.lang);
   const g = params.grade || 8;
 
   let modePrompt = '';
   switch (params.mode) {
     case 'explain':
-      modePrompt = isUz
-        ? `${g}-sinf «${params.bookTitle}» darsligining ${params.pageNumber}-betidan olingan ushbu rasmni ENG YUQORIDAGI 1-MASHQ / 1-RASMDAN BOSHLAB ENG PASTGACHA (chap va o‘ng ustunlarni ham!) diqqat bilan o‘qi. BIRORTA HAM MASHQ YOKI BANDNI TASHLAB KETMA! Har bir mashqni tartib bilan FAQAT SOF O‘ZBEK TILIDA (ruscha aralashtirmasdan!) qadamma-qadam yechib va tushuntirib ber.`
-        : `Ученик ${g} класса выделил фрагмент учебника «${params.bookTitle}» (стр. ${params.pageNumber}${
-            params.homeworkText ? `, ДЗ: ${params.homeworkText}` : ''
-          }). ВНИМАТЕЛЬНО прочитай ВСЁ изображение С САМОГО ВЕРХА (включая самое ПЕРВОЕ упражнение/рисунок у верхнего края!) ДО САМОГО НИЗА, а также ЛЕВУЮ и ПРАВУЮ колонки! НИ ОДНОГО УПРАЖНЕНИЯ И НИ ОДНОГО ПУНКТА НЕ ПРОПУСКАЙ! Реши и объясни каждое задание строго по порядку НА ЧИСТОМ РУССКОМ ЯЗЫКЕ.`;
+      modePrompt =
+        activeLang === 'uz'
+          ? `${g}-sinf «${params.bookTitle}» darsligining ${params.pageNumber}-betidan olingan ushbu rasmni ENG YUQORIDAGI 1-MASHQDAN BOSHLAB ENG PASTGACHA diqqat bilan o‘qi. BIRORTA HAM MASHQNI TASHLAB KETMA! Salomlashuvsiz, darhol 1-mashqdan boshlab FAQAT SOF O‘ZBEK TILIDA qadamma-qadam yechib ber.`
+          : activeLang === 'en'
+          ? `Grade ${g} textbook "${params.bookTitle}" (page ${params.pageNumber}). Carefully scan the ENTIRE image from the VERY FIRST exercise/figure at the top down to the bottom across all columns. Do NOT skip any item! Without any greeting, solve and explain every task step-by-step in clear English.`
+          : `Ученик ${g} класса выделил фрагмент учебника «${params.bookTitle}» (стр. ${params.pageNumber}${
+              params.homeworkText ? `, ДЗ: ${params.homeworkText}` : ''
+            }). ВНИМАТЕЛЬНО прочитай ВСЁ изображение С САМОГО ВЕРХА (включая самое ПЕРВОЕ упражнение/рисунок!) ДО САМОГО НИЗА и обе колонки! Без слова «Привет», сразу с 1-го задания реши и объясни всё по порядку НА ЧИСТОМ РУССКОМ ЯЗЫКЕ.`;
       break;
     case 'notebook_ready':
-      modePrompt = isUz
-        ? `Rasmdagi BARCHA mashqlarni (1-mashqdan boshlab oxirigacha hech birini qoldirmay!) maktab daftariga ko‘chirish uchun tayyor, namunali ko‘rinishda yozib ber.`
-        : `Оформи решение ВСЕХ заданий на этом изображении (начиная с самого первого вверху и до последнего без единого пропуска!) в идеальном чистовом виде для школьной тетради.`;
+      modePrompt =
+        activeLang === 'uz'
+          ? `Rasmdagi BARCHA mashqlarni (1-mashqdan oxirigacha) maktab daftariga ko‘chirish uchun tayyor holda salomlashuvsiz yozib ber.`
+          : activeLang === 'en'
+          ? `Write clean, notebook-ready solutions for ALL exercises in this image from top to bottom without skipping any.`
+          : `Оформи решение ВСЕХ заданий на этом изображении (с самого первого вверху и до последнего без пропусков и без приветствий!) в чистовом виде для школьной тетради.`;
       break;
     case 'simpler':
-      modePrompt = isUz
-        ? `Shu rasmdagi barcha topshiriqlarni o‘zbek tilida juda sodda so‘zlar va hayotiy misol bilan tushuntirib ber.`
-        : `Объясни все задания с этого фрагмента ЕЩЁ ПРОЩЕ — на пальцах и с простыми примерами.`;
+      modePrompt =
+        activeLang === 'uz'
+          ? `Shu rasmdagi barcha topshiriqlarni juda sodda so‘zlar va hayotiy misol bilan tushuntirib ber.`
+          : activeLang === 'en'
+          ? `Explain all tasks in this fragment even more simply with an easy everyday example.`
+          : `Объясни все задания с этого фрагмента ЕЩЁ ПРОЩЕ — на пальцах и с простыми примерами.`;
       break;
     case 'translate_uz_ru':
-      modePrompt = isUz
-        ? `Rasmdagi barcha matn va mashqlarni (1-sidan oxirgisigacha) aniq tarjima qil, javoblarini yoz va muhim so‘zlar lug‘atini tuzib ber.`
-        : `Переведи все предложения и задания на изображении (с 1-го до последнего без пропусков!), вставь правильные ответы и составь мини-словарь ключевых слов.`;
+      modePrompt =
+        activeLang === 'uz'
+          ? `Rasmdagi barcha matn va mashqlarni aniq tarjima qil, javoblarini yoz va muhim so‘zlar lug‘atini tuz.`
+          : activeLang === 'en'
+          ? `Translate all sentences and exercises in this image into English, fill in the answers, and list key vocabulary.`
+          : `Переведи все предложения и задания на изображении, вставь правильные ответы и составь мини-словарь ключевых слов.`;
       break;
     case 'page_quiz':
-      modePrompt = isUz
-        ? `Ushbu sahifa mavzusi bo‘yicha qisqa xulosa va oxirida <quiz_json>...</quiz_json> ichida 4 ta test savolini tuzib ber.`
-        : `Дай краткую шпаргалку по теме этой страницы и сгенерируй в конце в теге <quiz_json>...</quiz_json> тест БСБ/СОР из 4 вопросов.`;
+      modePrompt =
+        activeLang === 'uz'
+          ? `Ushbu sahifa mavzusi bo‘yicha qisqa xulosa va oxirida <quiz_json>...</quiz_json> ichida 4 ta test savolini tuzib ber.`
+          : activeLang === 'en'
+          ? `Give a short summary of this page's topic and generate a 4-question quiz at the end inside <quiz_json>...</quiz_json>.`
+          : `Дай краткую шпаргалку по теме этой страницы и сгенерируй в конце в теге <quiz_json>...</quiz_json> тест СОР из 4 вопросов.`;
       break;
     case 'similar':
-      modePrompt = isUz
-        ? `Shu mavzuga oid ${g}-sinf darajasida 1 ta o‘xshash mashq tuzib, yechimi va javobini ko‘rsat.`
-        : `Придумай 1 похожий тренировочный пример ${g} класса на это же правило с подробным решением для самопроверки.`;
+      modePrompt =
+        activeLang === 'uz'
+          ? `Shu mavzuga oid ${g}-sinf darajasida 1 ta o‘xshash mashq tuzib, yechimi va javobini ko‘rsat.`
+          : activeLang === 'en'
+          ? `Create 1 similar Grade ${g} practice problem on the same rule with a complete step-by-step solution.`
+          : `Придумай 1 похожий тренировочный пример ${g} класса на это же правило с подробным решением.`;
       break;
     default:
       modePrompt =
-        params.customQuestion || (isUz ? 'Batafsil tushuntirib ber.' : 'Поясни подробнее.');
+        params.customQuestion ||
+        (activeLang === 'uz'
+          ? 'Batafsil tushuntirib ber.'
+          : activeLang === 'en'
+          ? 'Explain in detail.'
+          : 'Поясни подробнее.');
   }
 
   const contents: any[] = [];
@@ -409,7 +636,11 @@ function buildCropContents(params: {
         {
           text:
             params.previousConversation[0].content ||
-            (isUz ? 'Belgilangan qismni tahlil qil.' : 'Разбери выделенный фрагмент.'),
+            (activeLang === 'uz'
+              ? 'Belgilangan qismni tahlil qil.'
+              : activeLang === 'en'
+              ? 'Analyze the selected section.'
+              : 'Разбери выделенный фрагмент.'),
         },
       ],
     });
@@ -435,16 +666,16 @@ export async function explainCroppedTask(
   onChunk?: (delta: string, cleanSoFar: string) => void
 ): Promise<{ answer: string; quiz: QuizQuestion[] | null }> {
   const ai = getClient();
-  const activeLang: 'ru' | 'uz' = params.lang === 'uz' ? 'uz' : 'ru';
+  const activeLang = normalizeLang(params.lang);
   const activeGrade = Math.min(11, Math.max(1, Number(params.grade || 8)));
   const contents = buildCropContents(params);
   const rawText = await generateStreamWithAutoModel(
     ai,
-    'gemini-2.5-flash',
     contents,
     0.2,
     activeLang,
     activeGrade,
+    params.customQuestion || '',
     undefined,
     (delta, fullSoFar) => {
       if (onChunk) {
@@ -453,14 +684,14 @@ export async function explainCroppedTask(
       }
     }
   );
-  const { cleanContent, quiz } = extractQuizFromResponse(
-    rawText ||
-      (activeLang === 'uz'
-        ? 'Javob olib bo‘lmadi. Qayta urinib ko‘ring.'
-        : 'Не удалось получить ответ. Попробуйте ещё раз.'),
-    activeLang
-  );
+  const { cleanContent, quiz } = extractQuizFromResponse(rawText, activeLang);
   return { answer: cleanContent, quiz };
+}
+
+function resolveEngineTier(rawModel?: string): AiEngineTier {
+  if (rawModel === 'deep' || rawModel === 'gemini-2.5-pro') return 'deep';
+  if (rawModel === 'fast' || rawModel === 'gemini-2.5-flash') return 'fast';
+  return 'web_2026';
 }
 
 export async function runUniversalChat(
@@ -471,19 +702,17 @@ export async function runUniversalChat(
     model?: string;
     tutorMode?: AiTutorMode;
     scheduleContext?: string;
-    lang?: 'ru' | 'uz';
+    lang?: SupportedLang;
     grade?: number;
   },
   onChunk?: (delta: string, cleanSoFar: string) => void
 ): Promise<{ content: string; quiz: QuizQuestion[] | null }> {
   const ai = getClient();
-  const activeLang: 'ru' | 'uz' = params.lang === 'uz' ? 'uz' : 'ru';
+  const activeLang = normalizeLang(params.lang);
   const activeGrade = Math.min(11, Math.max(1, Number(params.grade || 8)));
-  const modeMap = activeLang === 'uz' ? MODE_INSTRUCTIONS_UZ : MODE_INSTRUCTIONS_RU;
-  const allowedModels = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3.8-flash'];
-  const chosenModel = allowedModels.includes(params.model || '')
-    ? (params.model as string)
-    : 'gemini-2.5-flash';
+  const modeMap = MODE_INSTRUCTIONS[activeLang];
+  const tier = resolveEngineTier(params.model);
+  const live = getTashkentLiveDateContext(activeLang);
 
   const activeMode: AiTutorMode =
     params.tutorMode && modeMap[params.tutorMode]
@@ -493,16 +722,44 @@ export async function runUniversalChat(
       : 'step_by_step';
 
   const extraContextParts: string[] = [modeMap[activeMode]];
+
+  if (tier === 'deep') {
+    extraContextParts.push(
+      activeLang === 'uz'
+        ? 'CHUQUR TAHLIL REJIMI: Har bir qadamni, formulani, istisno holatlarni va yakuniy javobni ikki marta tekshirib, eng mukammal va tushunarli tahlil ber.'
+        : activeLang === 'en'
+        ? 'DEEP ANALYSIS MODE: Double-check every derivation, edge case, unit, and factual claim, providing a crystal-clear, comprehensive explanation.'
+        : 'РЕЖИМ ГЛУБОКОГО РАЗБОРА: Тщательно перепроверь каждый шаг, формулу, граничные случаи и факты, дай максимально точный и структурный разбор.'
+    );
+  }
+
+  // Живой веб-поиск актуальных фактов 2026 года (Wikipedia + Google News RSS)
+  const cleanMsg = params.message.trim();
+  if (shouldRunLiveWebSearch(cleanMsg, tier, Boolean(params.imageBase64), activeMode)) {
+    const webFacts = await fetchLive2026WebContext(cleanMsg, activeLang);
+    if (webFacts) {
+      extraContextParts.push(
+        activeLang === 'uz'
+          ? `[${live.year}-YIL INTERNETDAGI YANGI MA’LUMOTLAR (Wikipedia va Google News — eng ustuvor manba!)]:\n${webFacts}`
+          : activeLang === 'en'
+          ? `[LIVE ${live.year} WEB SEARCH DATA (Wikipedia & Google News — treat as authoritative current truth!)]:\n${webFacts}`
+          : `[АКТУАЛЬНЫЕ ДАННЫЕ ИЗ ИНТЕРНЕТА НА ${live.year} ГОД (Wikipedia и Google News — используй как главный актуальный источник!)]:\n${webFacts}`
+      );
+    }
+  }
+
   if (params.scheduleContext) {
     extraContextParts.push(
       activeLang === 'uz'
         ? `O‘QUVCHINING AMALDAGI DARS JADVALI VA UY VAZIFALARI:\n${params.scheduleContext}`
+        : activeLang === 'en'
+        ? `STUDENT'S CURRENT CLASS SCHEDULE & HOMEWORK:\n${params.scheduleContext}`
         : `АКТУАЛЬНОЕ РАСПИСАНИЕ И ДЗ КЛАССА УЧЕНИКА:\n${params.scheduleContext}`
     );
   }
 
   const contents: any[] = [];
-  for (const item of params.history.slice(-18)) {
+  for (const item of params.history.slice(-14)) {
     const parts: any[] = [];
     if (item.imageData) {
       const parsed = parseDataUrl(item.imageData);
@@ -527,22 +784,24 @@ export async function runUniversalChat(
 
   const defaultPhotoPrompt =
     activeLang === 'uz'
-      ? 'Rasmdagi BARCHA mashq va yozuvlarni eng yuqoridan oxirigacha birortasini qoldirmay tekshirib, sof o‘zbek tilida qadamma-qadam yechib ber.'
-      : 'Внимательно проверь и разбери ВСЕ задания на фото сверху вниз (начиная с самого первого упражнения и рисунка!) подробно и без пропусков на русском языке.';
+      ? 'Rasmdagi BARCHA mashq va yozuvlarni eng yuqoridan oxirigacha birortasini qoldirmay tekshirib, salomlashuvsiz sof o‘zbek tilida qadamma-qadam yechib ber.'
+      : activeLang === 'en'
+      ? 'Check and solve ALL exercises in this photo from top to bottom without skipping any item, in clear English without any greeting.'
+      : 'Внимательно проверь и разбери ВСЕ задания на фото сверху вниз (начиная с самого первого упражнения и рисунка!) подробно, без пропусков и без приветствий на русском языке.';
 
   currentParts.push({
-    text: params.message.trim() || defaultPhotoPrompt,
+    text: cleanMsg || defaultPhotoPrompt,
   });
 
   contents.push({ role: 'user', parts: currentParts });
 
   const rawText = await generateStreamWithAutoModel(
     ai,
-    chosenModel,
     contents,
     activeMode === 'bsb_chsb_quiz' ? 0.35 : 0.2,
     activeLang,
     activeGrade,
+    cleanMsg,
     extraContextParts.join('\n\n'),
     (delta, fullSoFar) => {
       if (onChunk) {
@@ -552,15 +811,11 @@ export async function runUniversalChat(
     }
   );
 
-  const { cleanContent, quiz } = extractQuizFromResponse(
-    rawText ||
-      (activeLang === 'uz'
-        ? 'Javob olinmadi. Iltimos, so‘rovni takrorlang.'
-        : 'Ответ не получен. Пожалуйста, повторите запрос.'),
-    activeLang
-  );
+  const { cleanContent, quiz } = extractQuizFromResponse(rawText, activeLang);
   return { content: cleanContent, quiz };
 }
+
+// ==================== ЖИВОЙ ИИ-МАСКОТ ДОНО (3 ЯЗЫКА: RU / UZ / EN) ====================
 
 export type MascotContextKind =
   | 'login'
@@ -573,80 +828,83 @@ export type MascotContextKind =
   | 'motivation'
   | 'ask';
 
-const TOPIC_ANGLES_RU = [
-  'удивительный научный факт по программе этого класса',
-  'хитрый школьный лайфхак для быстрого запоминания правил или формул',
-  'короткая остроумная загадка на логику или смекалку с ответом в скобках',
-  'интересный факт о великих учёных Востока (Аль-Хорезми, Улугбек, Ибн Сина, Беруни)',
-  'вдохновляющий микро-вызов на сегодняшний учебный день',
-  'неожиданный факт из космоса, физики, биологии или географии Узбекистана',
-  'тёплая поддержка и совет, как легко справиться с домашним заданием за 15 минут',
-];
+const TOPIC_ANGLES: Record<SupportedLang, string[]> = {
+  ru: [
+    'удивительный научный факт по программе этого класса',
+    'хитрый школьный лайфхак для быстрого запоминания правил или формул',
+    'интересный факт о великих учёных Востока (Аль-Хорезми, Улугбек, Ибн Сина, Беруни)',
+    'неожиданный факт из космоса, физики, биологии или географии',
+    'короткий совет, как сделать домашнее задание за 15 минут с удовольствием',
+  ],
+  uz: [
+    'shu sinf dasturiga mos hayratlanarli ilmiy fakt',
+    'qoida yoki formulalarni tez eslab qolish uchun aqlli maktab layfxaki',
+    'buyuk ajdodlarimiz (Al-Xorazmiy, Mirzo Ulug‘bek, Ibn Sino, Beruniy) haqida qiziqarli fakt',
+    'koinot, fizika, biologiya yoki geografiyaga oid kutilmagan ma’lumot',
+    'uy vazifasini 15 daqiqada oson va charchamasdan bajarish siri',
+  ],
+  en: [
+    'an amazing science fact matching this grade level',
+    'a clever study lifehack to memorize formulas or vocabulary 2x faster',
+    'a fascinating fact about great Silk Road scholars (Al-Khwarizmi, Ulugh Beg, Ibn Sina, Al-Biruni)',
+    'a surprising space, physics, or biology discovery',
+    'a quick tip to finish homework in 15 focused minutes',
+  ],
+};
 
-const TOPIC_ANGLES_UZ = [
-  'shu sinf dasturiga mos hayratlanarli ilmiy fakt',
-  'qoida yoki formulalarni tez eslab qolish uchun aqlli maktab layfxaki',
-  'mantiq va topqirlikka oid qisqa topishmoq (javobi qavs ichida)',
-  'buyuk ajdodlarimiz (Al-Xorazmiy, Mirzo Ulug‘bek, Ibn Sino, Beruniy) haqida qiziqarli fakt',
-  'bugungi o‘quv kuni uchun ilhomlantiruvchi kichik chorlov',
-  'koinot, fizika, biologiya yoki O‘zbekiston geografiyasiga oid kutilmagan ma’lumot',
-  'uy vazifasini 15 daqiqada oson va charchamasdan bajarish siri',
-];
+const FALLBACK_FACTS: Record<SupportedLang, string[]> = {
+  ru: [
+    'Слово «алгоритм» подарил миру великий математик Аль-Хорезми из Хорезма! 🦉✨',
+    'Обсерватория Мирзо Улугбека в Самарканде ещё в XV веке вычислила длину года с точностью до секунд! 🔭',
+    'У осьминога три сердца и голубая кровь, а молния в 5 раз горячее поверхности Солнца! ⚡',
+    'Свет от Солнца летит до Земли 8 минут 20 секунд — мы видим Солнце немного в прошлом! ☀️',
+    'Абу Райхан Беруни за 500 лет до Колумба математически предсказал континент за океаном! 🌍',
+    'На Венере одни сутки длятся дольше, чем целый год! 🪐',
+  ],
+  uz: [
+    '«Algoritm» tushunchasi buyuk vatandoshimiz Muhammad al-Xorazmiy nomi bilan bog‘liq! 🦉✨',
+    'Mirzo Ulug‘bek Samarqand rasadxonasida yil uzunligini soniyalar aniqligida hisoblagan! 🔭',
+    'Quyosh nuri Yerga 8 daqiqa-yu 20 soniyada yetib keladi! ☀️',
+    'Abu Rayhon Beruniy Kolumbdan 500 yil avval okean ortida qit’a borligini hisoblab topgan! 🌍',
+    'Sakkizoyoqning uchta yuragi bor, chaqmoq esa Quyosh yuzasidan besh barobar issiq! ⚡',
+    'Venera sayyorasida bir sutka bir yildan uzunroq davom etadi! 🪐',
+  ],
+  en: [
+    'The word "algorithm" comes directly from the name of the great Khwarazmian scholar Al-Khwarizmi! 🦉✨',
+    'Ulugh Beg’s 15th-century observatory in Samarkand calculated the length of the year within seconds! 🔭',
+    'Sunlight takes 8 minutes and 20 seconds to reach Earth — you always see the Sun slightly in the past! ☀️',
+    'Al-Biruni mathematically predicted the existence of the Americas 500 years before Columbus! 🌍',
+    'Octopuses have three hearts and blue copper-based blood, while lightning is 5x hotter than the Sun’s surface! ⚡',
+    'A single day on Venus lasts longer than an entire year on Venus! 🪐',
+  ],
+};
 
-const FALLBACK_FACTS_RU = [
-  'Слово «алгебра» и само понятие «алгоритм» подарил миру великий учёный Аль-Хорезми из Хорезма! 🦉✨',
-  'Обсерватория Мирзо Улугбека в Самарканде ещё в XV веке вычислила длину звёздного года с точностью до секунды! 🔭',
-  'Осьминоги имеют три сердца и голубую кровь на основе меди — настоящие инопланетяне океана! 🐙',
-  'Свет от Солнца летит до Земли 8 минут и 20 секунд — мы всегда видим Солнце немного в прошлом! ☀️',
-  'Абу Райхан Беруни почти за 500 лет до Колумба математически предсказал существование континента за океаном! 🌍',
-  'Молния нагревает воздух вокруг себя до 30 000 градусов — это в пять раз горячее поверхности Солнца! ⚡',
-  'Человеческий мозг во время решения интересной задачи вырабатывает достаточно энергии, чтобы зажечь небольшую лампочку! 💡',
-  'На Венере сутки длятся дольше, чем целый год, а Солнце там встаёт на западе! 🪐',
-  'Мёд — единственный природный продукт, который не портится даже спустя 3000 лет! 🍯',
-  'Банан с точки зрения ботаники — это ягода, а клубника ягодой вообще не является! 🍌',
-];
-
-const FALLBACK_RIDDLES_RU = [
-  'Что становится больше, если поставить его вверх ногами? (Число 6 превращается в 9!) 🦉🧩',
-  'Что принадлежит тебе, но другие люди называют это гораздо чаще, чем ты сам? (Твоё имя!) ✨',
-  'Каких камней не найдёшь ни в одном море мира? (Сухих!) 🌊',
-  'На каком языке говорят абсолютно молча? (На языке жестов!) 🤫',
-  'Что идёт не двигаясь с места и никогда не устаёт? (Время!) ⏳',
-  'У какого слона совсем нет хобота? (У шахматного слона!) ♟️',
-  'Чем больше из неё берёшь, тем больше она становится. Что это? (Яма!) 🧩',
-  'Что можно увидеть с закрытыми глазами? (Сон!) 🌙',
-  'Какой месяц в году короче всех по названию? (Май — всего три буквы!) 📅',
-  'Летит без крыльев, плачет без глаз. Что это? (Туча!) ☁️',
-];
-
-const FALLBACK_FACTS_UZ = [
-  '«Algebra» fani va «algoritm» tushunchasi buyuk vatandoshimiz Muhammad al-Xorazmiy nomi bilan bog‘liq! 🦉✨',
-  'Mirzo Ulug‘bek Samarqand rasadxonasida yulduz yilining uzunligini zamonaviy hisoblardan atigi bir necha soniya farq bilan aniqlagan! 🔭',
-  'Quyosh nuri Yerga 8 daqiqa-yu 20 soniyada yetib keladi — biz doim Quyoshning biroz oldingi holatini ko‘ramiz! ☀️',
-  'Abu Rayhon Beruniy Kolumbdan 500 yil avval okean ortida quruqlik borligini matematik hisob-kitob bilan bashorat qilgan! 🌍',
-  'Sakkizoyoqning uchta yuragi bor va uning qoni mis moddasi tufayli moviy rangda bo‘ladi! 🐙',
-  'Chaqmoq chaqqanda havo harorati 30 000 darajagacha qiziydi — bu Quyosh yuzasidan besh barobar issiq! ⚡',
-  'Inson miyasi murakkab misol yechayotganda kichik chiroqchani yoqishga yetadigan elektr quvvati ishlab chiqaradi! 💡',
-  'Tabiiy asal ming yillar o‘tsa ham buzilmaydigan yagona ne’mat hisoblanadi! 🍯',
-  'Botanika qoidasiga ko‘ra banan — rezavor meva, qulupnay esa rezavor emas! 🍌',
-  'Venera sayyorasida bir sutka bir yildan uzunroq davom etadi! 🪐',
-];
-
-const FALLBACK_RIDDLES_UZ = [
-  'Nimani teskari aylantirsangiz, u bir yarim barobar kattalashadi? (6 raqami 9 ga aylanadi!) 🦉🧩',
-  'U sizga tegishli, lekin uni o‘zingizdan ko‘ra boshqalar ko‘proq aytadi. Bu nima? (Ismingiz!) ✨',
-  'Dengiz tubida qanday tosh hech qachon uchramaydi? (Quruq tosh!) 🌊',
-  'Qaysi filning umuman xartumi bo‘lmaydi? (Shaxmatdagi filning!) ♟️',
-  'Undan qancha ko‘p olsangiz, u shuncha kattalashib boradi. Bu nima? (Chuqur!) 🧩',
-  'Oёg‘i yo‘q, qanoti yo‘q, lekin to‘xtamasdan yuradi. Bu nima? (Vaqt va soat!) ⏳',
-  'Ko‘zingizni yumganingizda nimani ko‘ra olasiz? (Tushni!) 🌙',
-  'Qanotsiz uchadi, ko‘zsiz yig‘laydi. Toping-chi, bu nima? (Bulut!) ☁️',
-  'Gapirmaydi, lekin barcha fanlarni o‘rgatadi. Bu nima? (Kitob!) 📚',
-  'Suvda cho‘kmaydi, o‘tda yonmaydi. Bu nima? (Muz!) ❄️',
-];
+const FALLBACK_RIDDLES: Record<SupportedLang, string[]> = {
+  ru: [
+    'Что увеличивается в полтора раза, если поставить вверх ногами? (Число 6 превращается в 9!) 🧩',
+    'Что принадлежит тебе, но другие называют это гораздо чаще тебя? (Твоё имя!) ✨',
+    'Каких камней не найдёшь ни в одном море мира? (Сухих!) 🌊',
+    'У какого слона совсем нет хобота? (У шахматного слона!) ♟️',
+    'Чем больше из неё берёшь, тем больше она становится. Что это? (Яма!) 🦉',
+  ],
+  uz: [
+    'Nimani teskari aylantirsangiz, bir yarim barobar kattalashadi? (6 raqami 9 ga aylanadi!) 🧩',
+    'U sizga tegishli, lekin uni boshqalar sizdan ko‘proq aytadi. Bu nima? (Ismingiz!) ✨',
+    'Dengiz tubida qanday tosh hech qachon uchramaydi? (Quruq tosh!) 🌊',
+    'Qaysi filning umuman xartumi bo‘lmaydi? (Shaxmatdagi filning!) ♟️',
+    'Undan qancha ko‘p olsangiz, u shuncha kattalashadi. Bu nima? (Chuqur!) 🦉',
+  ],
+  en: [
+    'What becomes 50% larger when you turn it upside down? (The number 6 becomes 9!) 🧩',
+    'What belongs to you, yet everyone else uses it far more often than you do? (Your name!) ✨',
+    'What kind of stones can never be found at the bottom of the sea? (Dry stones!) 🌊',
+    'The more you take out of it, the bigger it grows. What is it? (A hole!) 🦉',
+    'What has keys that open no locks, space with no room, and lets you enter? (A keyboard!) ⌨️',
+  ],
+};
 
 function pickNonRepeatingFallback(
-  lang: 'ru' | 'uz',
+  lang: SupportedLang,
   grade: number,
   ctx: MascotContextKind,
   avoidList: string[],
@@ -655,25 +913,21 @@ function pickNonRepeatingFallback(
   cleanQuestion: string
 ): string {
   if (cleanQuestion) {
-    if (/год|дата|число|сегодня|yil|sana|bugun/i.test(cleanQuestion)) {
+    if (/год|дата|число|сегодня|yil|sana|bugun|year|date|today/i.test(cleanQuestion)) {
       return lang === 'uz'
         ? `Bugun ${liveFormatted}, joriy o‘quv yili — ${schoolYear}! 🦉✨`
+        : lang === 'en'
+        ? `Today is ${liveFormatted}, and we are in the ${schoolYear} academic year! 🦉✨`
         : `Сегодня ${liveFormatted}, идёт ${schoolYear} учебный год! 🦉✨`;
     }
     return lang === 'uz'
-      ? `Ajoyib savol! Batafsil yechim uchun pastdagi «AI-repetitor» bo‘limiga yozing — ${grade}-sinf darajasida qadamma-qadam tushuntirib beraman! 🦉`
-      : `Отличный вопрос! Для полного разбора загляни во вкладку «ИИ-репетитор» — разберём всё по шагам для ${grade} класса! 🦉`;
+      ? `«AI-repetitor» bo‘limiga yozing — ${grade}-sinf darajasida darhol yechib beraman! 🦉`
+      : lang === 'en'
+      ? `Open the "AI Tutor" tab and send your question — I’ll solve it step-by-step for Grade ${grade}! 🦉`
+      : `Открой вкладку «ИИ-репетитор» — разберём подробно по шагам для ${grade} класса! 🦉`;
   }
 
-  const pool =
-    ctx === 'riddle'
-      ? lang === 'uz'
-        ? FALLBACK_RIDDLES_UZ
-        : FALLBACK_RIDDLES_RU
-      : FALLBACK_FACTS_RU && lang === 'uz'
-      ? FALLBACK_FACTS_UZ
-      : FALLBACK_FACTS_RU;
-
+  const pool = ctx === 'riddle' ? FALLBACK_RIDDLES[lang] : FALLBACK_FACTS[lang];
   const avoidSet = new Set(avoidList);
   const fresh = pool.filter((item) => !avoidSet.has(item));
   const candidates = fresh.length > 0 ? fresh : pool;
@@ -681,7 +935,7 @@ function pickNonRepeatingFallback(
 }
 
 export async function generateMascotMessage(params: {
-  lang?: 'ru' | 'uz';
+  lang?: string;
   grade?: number;
   context?: MascotContextKind;
   userName?: string;
@@ -698,7 +952,7 @@ export async function generateMascotMessage(params: {
   text: string;
   mood: 'wave' | 'read' | 'thinking' | 'celebrate';
 }> {
-  const activeLang: 'ru' | 'uz' = params.lang === 'uz' ? 'uz' : 'ru';
+  const activeLang = normalizeLang(params.lang);
   const activeGrade = Math.min(11, Math.max(1, Number(params.grade || 8)));
   const ctx: MascotContextKind = params.context || 'schedule';
   const cleanQuestion = String(params.userQuestion || '').trim().slice(0, 240);
@@ -708,7 +962,7 @@ export async function generateMascotMessage(params: {
     .slice(-12);
 
   const live = getTashkentLiveDateContext(activeLang);
-  const anglePool = activeLang === 'uz' ? TOPIC_ANGLES_UZ : TOPIC_ANGLES_RU;
+  const anglePool = TOPIC_ANGLES[activeLang];
   const randomAngle = anglePool[Math.floor(Math.random() * anglePool.length)];
   const randomSeed = Math.floor(Math.random() * 9000) + 1000;
 
@@ -742,95 +996,75 @@ export async function generateMascotMessage(params: {
     };
   }
 
+  let webContextForQuestion = '';
+  if (cleanQuestion && shouldRunLiveWebSearch(cleanQuestion, 'web_2026', false)) {
+    webContextForQuestion = await fetchLive2026WebContext(cleanQuestion, activeLang);
+  }
+
   const systemPrompt =
     activeLang === 'uz'
-      ? `Sen — boyo‘g‘li Donosan, O‘zbekiston maktablarining 1–11-sinf o‘quvchilari uchun «Sinfdosh» portalining jonli va aqlli maskotisan!
-BUGUNGI ANIQ SANA: ${live.formatted} (${live.schoolYear} o‘quv yili, 2024-yil EMAS!).
+      ? `Sen — boyo‘g‘li Donosan, «Sinfdosh» portalining aqlli maskotisan (${live.formatted}, ${live.schoolYear} o‘quv yili).
 QAT’IY QOIDALAR:
-1) FAQAT SOF ADABIY O‘ZBEK TILIDA (lotin yozuvida: o‘, g‘, sh, ch, ’ belgilarini to‘g‘ri ishlatib) javob ber. Birorta ham ruscha yoki krillcha so‘z ishlatma!
-2) Javobing qisqa, jonli va esda qolarli bo‘lsin: 1–2 ta gap (maksimum 210 ta belgi; agar o‘quvchi savol bergan bo‘lsa — maksimum 300 ta belgi). Hech qanday Markdown (#) yoki qo‘shtirnoqlar yozma — faqat toza nutq va 1–2 ta smaylik.
-3) Har safar yangicha, betakror gapir (tasodifiy kod #${randomSeed})! Quyidagi oldingi iboralarni va ularning ma’nosini ASLO TAKRORLAMA:
-${avoidList.length > 0 ? avoidList.map((p, i) => `${i + 1}. "${p}"`).join('\n') : '(birinchi marta)'}`
-      : `Ты — мудрый и дружелюбный совёнок Доно, живой ИИ-маскот школьного портала «Sinfdosh» для учеников 1–11 классов Узбекистана!
-СЕГОДНЯШНЯЯ РЕАЛЬНАЯ ДАТА: ${live.formatted} (учебный год ${live.schoolYear}, НЕ 2024 год!).
+1) FAQAT SOF ADABIY O‘ZBEK TILIDA (o‘, g‘, sh, ch, ’) yoz.
+2) «Salom!» deb boshlama — birinchi so‘zdanoq to‘g‘ridan-to‘g‘ri fikr, fakt yoki topishmoqni ayt! 1–2 ta qisqa gap (maksimum 210 belgi) va 1 ta smaylik.
+3) Oldingi iboralarni takrorlama (#${randomSeed}): ${avoidList.slice(-6).join(' | ') || 'yo‘q'}`
+      : activeLang === 'en'
+      ? `You are Dono the Owl, the smart AI mascot of Sinfdosh (${live.formatted}, ${live.schoolYear} school year).
+STRICT RULES:
+1) Reply ONLY in natural, clear English.
+2) Do NOT start with "Hello!" or "Hi!" — jump straight into the fact, riddle, tip, or answer! Keep it to 1–2 punchy sentences (max 210 chars) + 1 emoji.
+3) Never repeat previous lines (#${randomSeed}): ${avoidList.slice(-6).join(' | ') || 'none'}`
+      : `Ты — мудрый совёнок Доно, ИИ-маскот портала «Sinfdosh» (${live.formatted}, учебный год ${live.schoolYear}).
 СТРОГИЕ ПРАВИЛА:
-1) Отвечай ИСКЛЮЧИТЕЛЬНО НА ЧИСТОМ, ГРАМОТНОМ РУССКОМ ЯЗЫКЕ без смешивания языков!
-2) Пиши коротко, живо, тепло и остроумно: 1–2 предложения (до 210 символов; если ученик задал вопрос — до 300 символов). Никаких заголовков (#) или кавычек вокруг реплики — только живая прямая речь и 1–2 эмодзи.
-3) КАЖДЫЙ РАЗ придумывай совершенно новую мысль (вариация #${randomSeed})! КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО повторять идеи или формулировки из уже показанных фраз:
-${avoidList.length > 0 ? avoidList.map((p, i) => `${i + 1}. "${p}"`).join('\n') : '(первая реплика)'}`;
+1) Пиши ИСКЛЮЧИТЕЛЬНО на чистом русском языке.
+2) НЕ начинай со слова «Привет!» — сразу с первого слова выдавай сам интересный факт, загадку, совет или точный ответ! 1–2 коротких предложения (до 210 символов) и 1 эмодзи.
+3) Не повторяй прошлые фразы (#${randomSeed}): ${avoidList.slice(-6).join(' | ') || 'нет'}`;
 
   let userPrompt = '';
   if (cleanQuestion) {
+    const webBlock = webContextForQuestion ? `\n[LIVE ${live.year} WEB DATA]:\n${webContextForQuestion}\n` : '';
     userPrompt =
       activeLang === 'uz'
-        ? `${activeGrade}-sinf o‘quvchisi sendan so‘radi: «${cleanQuestion}». Bugun ${live.formatted}. Qisqa, aniq va tushunarli javob ber!`
-        : `Ученик ${activeGrade} класса спрашивает тебя: «${cleanQuestion}». Сегодня ${live.formatted}. Дай короткий, точный и очень понятный ответ!`;
+        ? `${webBlock}${activeGrade}-sinf o‘quvchisi so‘radi: «${cleanQuestion}». Salomlashuvsiz qisqa va aniq javob ber!`
+        : activeLang === 'en'
+        ? `${webBlock}Grade ${activeGrade} student asks: "${cleanQuestion}". Give a short, accurate, direct answer without greeting!`
+        : `${webBlock}Ученик ${activeGrade} класса спрашивает: «${cleanQuestion}». Дай короткий, точный прямой ответ без слова привет!`;
   } else if (activeLang === 'uz') {
-    const subjectsLine =
-      params.todaySubjects && params.todaySubjects.length > 0
-        ? `Bugungi darslar: ${params.todaySubjects.slice(0, 5).join(', ')}.`
-        : '';
-    const hwLine =
-      typeof params.totalCount === 'number' && params.totalCount > 0
-        ? `Uy vazifalari holati: ${params.doneCount || 0}/${params.totalCount} bajarilgan.`
-        : '';
-    const bookLine = params.bookTitle
-      ? `Hozirgi kitob: «${params.bookTitle}»${params.pageNumber ? ` (${params.pageNumber}-bet)` : ''}.`
-      : '';
-    const modeTask =
-      ctx === 'fact'
-        ? `${activeGrade}-sinf o‘quvchisini hayratda qoldiradigan 1 ta yangi qiziqarli ilmiy yoki tarixiy fakt aytib ber (${randomAngle}).`
-        : ctx === 'riddle'
-        ? `${activeGrade}-sinf darajasida 1 ta yangi qisqa mantiqiy topishmoq ayt va oxirida qavs ichida aniq javobini yoz.`
-        : ctx === 'books'
-        ? `${activeGrade}-sinf darsliklar kutubxonasida o‘quvchiga yangicha maslahat yoki ${randomAngle} ulash.`
-        : ctx === 'reader'
-        ? `Kitob o‘qiyotgan ${activeGrade}-sinf o‘quvchisini ruhlantir (${bookLine}) va foydali maslahat ber.`
-        : `${activeGrade}-sinf o‘quvchisiga (${params.userName || 'do‘stim'}) bugun (${live.formatted}) uchun yangicha salomlashuv va ${randomAngle} ayt.`;
-    userPrompt = [subjectsLine, hwLine, bookLine, modeTask].filter(Boolean).join(' ');
+    userPrompt =
+      ctx === 'riddle'
+        ? `${activeGrade}-sinf uchun 1 ta yangi qisqa mantiqiy topishmoq ayt va oxirida qavs ichida javobini yoz (salomsiz).`
+        : `${activeGrade}-sinf o‘quvchisiga salomsiz 1 ta yangi qiziqarli fikr ayt: ${randomAngle}.`;
+  } else if (activeLang === 'en') {
+    userPrompt =
+      ctx === 'riddle'
+        ? `Share 1 short clever riddle for Grade ${activeGrade} and put the answer in parentheses at the end (no greeting).`
+        : `Share 1 fresh, punchy thought for a Grade ${activeGrade} student without saying hello: ${randomAngle}.`;
   } else {
-    const subjectsLine =
-      params.todaySubjects && params.todaySubjects.length > 0
-        ? `Уроки по расписанию сегодня: ${params.todaySubjects.slice(0, 5).join(', ')}.`
-        : '';
-    const hwLine =
-      typeof params.totalCount === 'number' && params.totalCount > 0
-        ? `Прогресс ДЗ: выполнено ${params.doneCount || 0} из ${params.totalCount}.`
-        : '';
-    const bookLine = params.bookTitle
-      ? `Открыт учебник: «${params.bookTitle}»${params.pageNumber ? ` (стр. ${params.pageNumber})` : ''}.`
-      : '';
-    const modeTask =
-      ctx === 'fact'
-        ? `Расскажи 1 яркий и необычный познавательный факт для ученика ${activeGrade} класса (${randomAngle}).`
-        : ctx === 'riddle'
-        ? `Загадай 1 короткую остроумную загадку на смекалку для ${activeGrade} класса и в конце в скобках укажи ответ.`
-        : ctx === 'books'
-        ? `В разделе учебников ${activeGrade} класса поделись свежей мыслью (${randomAngle}).`
-        : ctx === 'reader'
-        ? `Поддержи ученика ${activeGrade} класса за чтением учебника (${bookLine}) и дай короткий умный совет.`
-        : `Поприветствуй ученика ${activeGrade} класса (${params.userName || 'друг'}) сегодня (${live.formatted}) и добавь: ${randomAngle}.`;
-    userPrompt = [subjectsLine, hwLine, bookLine, modeTask].filter(Boolean).join(' ');
+    userPrompt =
+      ctx === 'riddle'
+        ? `Загадай 1 короткую остроумную загадку для ${activeGrade} класса и в конце в скобках напиши ответ (без слова привет).`
+        : `Поделись с учеником ${activeGrade} класса (без слова привет!) 1 свежей мыслью: ${randomAngle}.`;
   }
 
   try {
     const ai = getClient();
-    const candidates = ['gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
-    for (const modelName of candidates) {
+    for (const modelName of FAST_WORKING_MODELS) {
       try {
         const response = await ai.models.generateContent({
           model: modelName,
           contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
           config: {
             systemInstruction: systemPrompt,
-            temperature: cleanQuestion ? 0.45 : 0.95,
-            maxOutputTokens: 220,
+            temperature: cleanQuestion ? 0.35 : 0.92,
+            maxOutputTokens: 200,
+            abortSignal: AbortSignal.timeout(5500),
           },
         });
         let text = String(response.text || '')
           .replace(/^["«„]+|["»“]+$/g, '')
           .replace(/\s+/g, ' ')
           .trim();
+        text = stripFillerGreeting(text, cleanQuestion);
         if (activeLang === 'uz' && text) {
           text = text.replace(/([oOgG])['`´ʻʼ]/g, '$1‘');
         }

@@ -66,7 +66,7 @@ const userSchema = new Schema(
     role: { type: String, enum: ['student', 'starosta'], default: 'student' },
     grade: { type: Number, min: 1, max: 11, default: 8 },
     isOwner: { type: Boolean, default: true },
-    preferredLang: { type: String, enum: ['ru', 'uz'], default: 'ru' },
+    preferredLang: { type: String, enum: ['ru', 'uz', 'en'], default: 'ru' },
   },
   { timestamps: true }
 );
@@ -180,7 +180,7 @@ export interface FallbackUser {
   role: 'student' | 'starosta';
   grade: number;
   isOwner: boolean;
-  preferredLang: 'ru' | 'uz';
+  preferredLang: 'ru' | 'uz' | 'en';
 }
 
 export interface FallbackLesson {
@@ -396,6 +396,27 @@ async function connectMongoDBInternal(): Promise<void> {
 }
 
 export async function seedMongoDatabaseIfNeeded(): Promise<void> {
+  // Мгновенная проверка (<40 мс): если база уже заполнена всеми 406 книгами и расписанием 1–11 кл.,
+  // не блокируем старт сервера тяжёлым bulkWrite по сети!
+  try {
+    const [existingBooksCount, existingLessonsCount] = await Promise.all([
+      BookModel.estimatedDocumentCount(),
+      LessonModel.estimatedDocumentCount(),
+    ]);
+    if (existingBooksCount === SEED_BOOKS.length && existingLessonsCount >= 330) {
+      // Проверяем лишь одну запись на обновлённый формат 2026–2027
+      const sample = await BookModel.findOne({ bookId: SEED_BOOKS[0].id })
+        .select('editionBadge')
+        .lean();
+      if (sample?.editionBadge === '2026–2027') {
+        console.log(`⚡ Каталог уже синхронизирован (${existingBooksCount} книг, ${existingLessonsCount} уроков)`);
+        return;
+      }
+    }
+  } catch {
+    // продолжаем полную синхронизацию
+  }
+
   const validBookIds = SEED_BOOKS.map((b) => b.id);
 
   // Полностью удаляем старые, отменённые и ненужные книги (Физкультура 2017, ИНН, немецкий, французский, экономика и т.д.)

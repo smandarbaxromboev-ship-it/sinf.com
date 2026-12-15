@@ -1,12 +1,19 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { AiTutorMode, Book, Lesson, TashkentInfo, User, UserRole } from './types';
+import React, { useEffect, useState, useCallback, Suspense, lazy } from 'react';
+import { AiTutorMode, AppLang, Book, Lesson, TashkentInfo, User, UserRole } from './types';
 import { UI_TEXT } from './i18n';
 import { LoginScreen } from './components/LoginScreen';
 import { ScheduleView } from './components/ScheduleView';
-import { BooksCatalog } from './components/BooksCatalog';
-import { PdfReaderModal } from './components/PdfReaderModal';
-import { UniversalAiChat } from './components/UniversalAiChat';
 import { BrandLogo } from './components/BrandLogo';
+
+const BooksCatalog = lazy(() =>
+  import('./components/BooksCatalog').then((m) => ({ default: m.BooksCatalog }))
+);
+const PdfReaderModal = lazy(() =>
+  import('./components/PdfReaderModal').then((m) => ({ default: m.PdfReaderModal }))
+);
+const UniversalAiChat = lazy(() =>
+  import('./components/UniversalAiChat').then((m) => ({ default: m.UniversalAiChat }))
+);
 import {
   CalendarDays,
   BookOpen,
@@ -32,9 +39,10 @@ export function App() {
     localStorage.setItem('sinf8_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
-  const [guestLang, setGuestLang] = useState<'ru' | 'uz'>(() => {
+  const [guestLang, setGuestLang] = useState<AppLang>(() => {
     if (typeof window === 'undefined') return 'ru';
-    return localStorage.getItem('sinf8_lang') === 'uz' ? 'uz' : 'ru';
+    const s = localStorage.getItem('sinf8_lang');
+    return s === 'uz' ? 'uz' : s === 'en' ? 'en' : 'ru';
   });
   const [guestGrade, setGuestGrade] = useState<number>(() => {
     if (typeof window === 'undefined') return 8;
@@ -42,12 +50,23 @@ export function App() {
     return Number.isInteger(saved) && saved >= 1 && saved <= 11 ? saved : 8;
   });
 
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const cached = localStorage.getItem('sinf8_user_cache');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
   const [googleClientId, setGoogleClientId] = useState<string>(
     '621738199730-nf6ljqm51m0doo4c30ino66u664asb9t.apps.googleusercontent.com'
   );
   const [authError, setAuthError] = useState<string | null>(null);
-  const [bootLoading, setBootLoading] = useState<boolean>(true);
+  const [bootLoading, setBootLoading] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return !localStorage.getItem('sinf8_user_cache');
+  });
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('schedule');
   const [lessons, setLessons] = useState<Lesson[]>([]);
@@ -70,7 +89,7 @@ export function App() {
   } | null>(null);
 
   const fetchAllData = useCallback(
-    async (langOverride?: 'ru' | 'uz', gradeOverride?: number) => {
+    async (langOverride?: AppLang, gradeOverride?: number) => {
       const qs = new URLSearchParams();
       if (langOverride) qs.set('lang', langOverride);
       if (gradeOverride) qs.set('grade', String(gradeOverride));
@@ -105,63 +124,92 @@ export function App() {
       window.history.replaceState({}, '', '/');
     }
 
-    fetch('/api/auth/me')
+    // 1 быстрый запрос /api/bootstrap вместо 3 последовательных запросов!
+    fetch('/api/bootstrap')
       .then((r) => r.json())
-      .then(async (data) => {
+      .then((data) => {
         if (data.googleClientId) setGoogleClientId(data.googleClientId);
+        if (data.lessons) setLessons(data.lessons);
+        if (data.tashkentInfo) {
+          setTashkentInfo(data.tashkentInfo);
+          if (data.tashkentInfo.smartDay) {
+            setSelectedDay(data.tashkentInfo.smartDay);
+            setDayInitialized(true);
+          }
+        }
+        if (data.books) setBooks(data.books);
         if (data.user) {
           setUser(data.user);
+          localStorage.setItem('sinf8_user_cache', JSON.stringify(data.user));
           localStorage.setItem('sinf8_lang', data.user.preferredLang || 'ru');
           localStorage.setItem('sinf8_grade', String(data.user.grade || 8));
-          await fetchAllData(data.user.preferredLang, data.user.grade || 8);
+        } else {
+          setUser(null);
+          localStorage.removeItem('sinf8_user_cache');
         }
       })
+      .catch(() => {})
       .finally(() => setBootLoading(false));
-  }, [fetchAllData]);
+  }, []);
 
-  const handleSwitchRole = async (nextRole: UserRole) => {
-    if (!user) return;
-    const res = await fetch('/api/auth/role', {
+  // Мгновенный Optimistic UI при переключении роли (0 мс задержка)
+  const handleSwitchRole = (nextRole: UserRole) => {
+    if (!user || user.role === nextRole) return;
+    const prevUser = user;
+    const optimistic = { ...user, role: nextRole };
+    setUser(optimistic);
+    localStorage.setItem('sinf8_user_cache', JSON.stringify(optimistic));
+
+    fetch('/api/auth/role', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role: nextRole }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setUser(data.user);
-    }
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data) => {
+        if (data?.user) {
+          setUser(data.user);
+          localStorage.setItem('sinf8_user_cache', JSON.stringify(data.user));
+        }
+      })
+      .catch(() => {
+        setUser(prevUser);
+        localStorage.setItem('sinf8_user_cache', JSON.stringify(prevUser));
+      });
   };
 
-  const handleSwitchLang = async (preferredLang: 'ru' | 'uz') => {
+  // Мгновенный Optimistic UI при переключении языка Рус / O'zb / Eng
+  const handleSwitchLang = (preferredLang: AppLang) => {
     localStorage.setItem('sinf8_lang', preferredLang);
     setGuestLang(preferredLang);
     if (!user) return;
-    const res = await fetch('/api/auth/lang', {
+    const optimistic = { ...user, preferredLang };
+    setUser(optimistic);
+    localStorage.setItem('sinf8_user_cache', JSON.stringify(optimistic));
+
+    fetch('/api/auth/lang', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preferredLang }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setUser(data.user);
-      await fetchAllData(preferredLang, data.user.grade || user.grade || 8);
-    }
+    }).catch(() => {});
+    fetchAllData(preferredLang, user.grade || 8);
   };
 
-  const handleSwitchGrade = async (nextGrade: number) => {
+  // Мгновенный Optimistic UI при переключении класса 1–11
+  const handleSwitchGrade = (nextGrade: number) => {
     localStorage.setItem('sinf8_grade', String(nextGrade));
     setGuestGrade(nextGrade);
     if (!user) return;
-    const res = await fetch('/api/auth/grade', {
+    const optimistic = { ...user, grade: nextGrade };
+    setUser(optimistic);
+    localStorage.setItem('sinf8_user_cache', JSON.stringify(optimistic));
+
+    fetch('/api/auth/grade', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ grade: nextGrade }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setUser(data.user);
-      await fetchAllData(user.preferredLang, nextGrade);
-    }
+    }).catch(() => {});
+    fetchAllData(user.preferredLang, nextGrade);
   };
 
   const activeDocLang = user?.preferredLang || guestLang;
@@ -171,23 +219,48 @@ export function App() {
   }, [activeDocLang]);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
     setUser(null);
+    localStorage.removeItem('sinf8_user_cache');
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
   };
 
+  // Мгновенный Optimistic UI для галочки «Сделано» (прогресс-бар обновляется за 0 мс!)
   const handleToggleComplete = async (lessonId: string) => {
-    const res = await fetch(`/api/lessons/${lessonId}/toggle-complete`, {
-      method: 'POST',
-    });
-    if (!res.ok) return;
-    const data = await res.json();
+    const target = lessons.find((l) => l.id === lessonId);
+    if (!target) return;
+    const nextDone = !target.completed;
+    const delta = nextDone ? 1 : -1;
+
     setLessons((prev) =>
       prev.map((l) =>
         l.id === lessonId
-          ? { ...l, completed: data.completed, completedCount: data.completedCount }
+          ? { ...l, completed: nextDone, completedCount: Math.max(0, l.completedCount + delta) }
           : l
       )
     );
+
+    try {
+      const res = await fetch(`/api/lessons/${lessonId}/toggle-complete`, {
+        method: 'POST',
+      });
+      if (!res.ok) throw new Error('toggle failed');
+      const data = await res.json();
+      setLessons((prev) =>
+        prev.map((l) =>
+          l.id === lessonId
+            ? { ...l, completed: data.completed, completedCount: data.completedCount }
+            : l
+        )
+      );
+    } catch {
+      setLessons((prev) =>
+        prev.map((l) =>
+          l.id === lessonId
+            ? { ...l, completed: target.completed, completedCount: target.completedCount }
+            : l
+        )
+      );
+    }
   };
 
   const handleSaveLessonEdit = async (
@@ -238,7 +311,7 @@ export function App() {
         (b) =>
           b.grade === curGrade &&
           b.subjectKey === lesson.subjectKey &&
-          b.language === (user?.preferredLang || 'ru')
+          b.language === (user?.preferredLang === 'uz' ? 'uz' : 'ru')
       ) ||
       books.find((b) => b.grade === curGrade) ||
       books[0];
@@ -252,7 +325,7 @@ export function App() {
   };
 
   const handleAskAiForLesson = (lesson: Lesson) => {
-    const isUz = user?.preferredLang === 'uz';
+    const curLang = user?.preferredLang || 'ru';
     const curGrade = user?.grade || 8;
     const mode: AiTutorMode =
       lesson.subjectKey === 'uzbek_lang' ||
@@ -264,15 +337,20 @@ export function App() {
         ? 'code_python'
         : 'step_by_step';
 
-    const prompt = isUz
-      ? `${curGrade}-sinf «${lesson.subjectName}» (${lesson.book?.title || ''}) fanidan uy vazifasini bajarishga yordam ber: ${
-          lesson.homeworkText || `${lesson.homeworkPage || ''}-bet`
-        }. Daftarga ko‘chirish uchun qadamma-qadam, aniq va tushunarli tahlil qilib ber.`
-      : `Помоги подробно и без ошибок выполнить домашнее задание ${curGrade} класса по предмету «${
-          lesson.subjectName
-        }» (${lesson.book?.title || 'школьная программа РУз'}): ${
-          lesson.homeworkText || `стр. ${lesson.homeworkPage || ''}`
-        }. Оформи решение понятно и аккуратно для школьной тетради.`;
+    const prompt =
+      curLang === 'uz'
+        ? `${curGrade}-sinf «${lesson.subjectName}» (${lesson.book?.title || ''}) fanidan uy vazifasini bajarishga yordam ber: ${
+            lesson.homeworkText || `${lesson.homeworkPage || ''}-bet`
+          }. Daftarga ko‘chirish uchun qadamma-qadam, aniq va tushunarli tahlil qilib ber.`
+        : curLang === 'en'
+        ? `Help me complete Grade ${curGrade} "${lesson.subjectName}" homework: ${
+            lesson.homeworkText || `Page ${lesson.homeworkPage || ''}`
+          }. Show clear step-by-step notebook solutions.`
+        : `Помоги подробно и без ошибок выполнить домашнее задание ${curGrade} класса по предмету «${
+            lesson.subjectName
+          }» (${lesson.book?.title || 'школьная программа РУз'}): ${
+            lesson.homeworkText || `стр. ${lesson.homeworkPage || ''}`
+          }. Оформи решение понятно и аккуратно для школьной тетради.`;
 
     setAiPromptRequest({ id: Date.now(), prompt, mode });
     setActiveTab('ai');
@@ -343,12 +421,15 @@ export function App() {
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
         onGoogleSuccess={async () => {
-          const me = await (await fetch('/api/auth/me')).json();
-          if (me.user) {
-            setUser(me.user);
-            localStorage.setItem('sinf8_lang', me.user.preferredLang || 'ru');
-            localStorage.setItem('sinf8_grade', String(me.user.grade || 8));
-            await fetchAllData(me.user.preferredLang, me.user.grade || 8);
+          const data = await (await fetch('/api/bootstrap')).json();
+          if (data.user) {
+            setUser(data.user);
+            localStorage.setItem('sinf8_user_cache', JSON.stringify(data.user));
+            localStorage.setItem('sinf8_lang', data.user.preferredLang || 'ru');
+            localStorage.setItem('sinf8_grade', String(data.user.grade || 8));
+            if (data.lessons) setLessons(data.lessons);
+            if (data.tashkentInfo) setTashkentInfo(data.tashkentInfo);
+            if (data.books) setBooks(data.books);
           }
         }}
       />
@@ -363,6 +444,8 @@ export function App() {
       b.grade === activeGrade &&
       (lang === 'uz'
         ? b.language === 'uz'
+        : lang === 'en'
+        ? true
         : b.language === 'ru' || b.subjectKey === 'uzbek_lang' || b.subjectKey === 'uzbek_lit')
   ).length;
 
@@ -371,8 +454,8 @@ export function App() {
     : null;
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors pb-24 lg:pb-10">
-      <header className="sticky top-0 z-30 safe-top bg-white/92 dark:bg-slate-900/92 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 lg:pb-10">
+      <header className="sticky top-0 z-30 safe-top bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <BrandLogo size={36} />
@@ -453,7 +536,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleSwitchLang('ru')}
-                className={`px-2 sm:px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`px-2 py-1.5 rounded-lg transition cursor-pointer ${
                   lang === 'ru'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-500 dark:text-slate-400'
@@ -464,13 +547,24 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleSwitchLang('uz')}
-                className={`px-2 sm:px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`px-2 py-1.5 rounded-lg transition cursor-pointer ${
                   lang === 'uz'
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
                 O‘zb
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchLang('en')}
+                className={`px-2 py-1.5 rounded-lg transition cursor-pointer ${
+                  lang === 'en'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                Eng
               </button>
             </div>
 
@@ -549,32 +643,48 @@ export function App() {
         )}
 
         {activeTab === 'books' && (
-          <BooksCatalog
-            books={books}
-            activeGrade={activeGrade}
-            preferredLang={lang}
-            onSelectGrade={handleSwitchGrade}
-            onOpenBook={(book, targetPage = 1) =>
-              setReaderState({ book, targetPage, lessonId: null })
+          <Suspense
+            fallback={
+              <div className="py-16 flex justify-center">
+                <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+              </div>
             }
-            onUpdateBook={handleUpdateBook}
-            onUploadBookPdf={handleUploadBookPdf}
-            onCacheOffline={handleCacheOffline}
-          />
+          >
+            <BooksCatalog
+              books={books}
+              activeGrade={activeGrade}
+              preferredLang={lang}
+              onSelectGrade={handleSwitchGrade}
+              onOpenBook={(book, targetPage = 1) =>
+                setReaderState({ book, targetPage, lessonId: null })
+              }
+              onUpdateBook={handleUpdateBook}
+              onUploadBookPdf={handleUploadBookPdf}
+              onCacheOffline={handleCacheOffline}
+            />
+          </Suspense>
         )}
 
         {activeTab === 'ai' && (
-          <UniversalAiChat
-            lang={lang}
-            grade={activeGrade}
-            initialPromptRequest={aiPromptRequest}
-            onConsumeInitialPrompt={() => setAiPromptRequest(null)}
-          />
+          <Suspense
+            fallback={
+              <div className="py-16 flex justify-center">
+                <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+              </div>
+            }
+          >
+            <UniversalAiChat
+              lang={lang}
+              grade={activeGrade}
+              initialPromptRequest={aiPromptRequest}
+              onConsumeInitialPrompt={() => setAiPromptRequest(null)}
+            />
+          </Suspense>
         )}
       </main>
 
-      {/* Нижняя панель навигации: на телефоне на всю ширину с safe-bottom, на планшете — парящий док как в iPadOS */}
-      <div className="lg:hidden fixed bottom-0 md:bottom-3 inset-x-0 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[460px] z-30 bg-white/96 dark:bg-slate-900/96 backdrop-blur-xl border-t md:border border-slate-200/90 dark:border-slate-800 md:rounded-2xl md:shadow-2xl px-2.5 pt-1.5 safe-bottom md:pb-1.5 grid grid-cols-3 gap-1.5">
+      {/* Нижняя панель навигации: лёгкая и мгновенная без тяжёлого blur */}
+      <div className="lg:hidden fixed bottom-0 md:bottom-3 inset-x-0 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-[460px] z-30 bg-white dark:bg-slate-900 border-t md:border border-slate-200 dark:border-slate-800 md:rounded-2xl md:shadow-lg px-2.5 pt-1.5 safe-bottom md:pb-1.5 grid grid-cols-3 gap-1.5">
         <button
           type="button"
           onClick={() => setActiveTab('schedule')}
@@ -627,34 +737,44 @@ export function App() {
       )}
 
       {floatingAiOpen && (
-        <div className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-2xs flex justify-end">
-          <div className="w-full sm:max-w-md md:max-w-lg h-dvh bg-white dark:bg-slate-900 shadow-2xl animate-sheet-up">
-            <UniversalAiChat
-              lang={lang}
-              grade={activeGrade}
-              isCompactDrawer
-              onCloseDrawer={() => setFloatingAiOpen(false)}
-            />
+        <div className="fixed inset-0 z-[60] bg-slate-950/60 flex justify-end">
+          <div className="w-full sm:max-w-md md:max-w-lg h-dvh bg-white dark:bg-slate-900 shadow-xl animate-sheet-up">
+            <Suspense
+              fallback={
+                <div className="h-full flex items-center justify-center">
+                  <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+                </div>
+              }
+            >
+              <UniversalAiChat
+                lang={lang}
+                grade={activeGrade}
+                isCompactDrawer
+                onCloseDrawer={() => setFloatingAiOpen(false)}
+              />
+            </Suspense>
           </div>
         </div>
       )}
 
       {readerState && (
-        <PdfReaderModal
-          initialBook={readerState.book}
-          initialBookPage={readerState.targetPage}
-          activeLesson={activeReaderLesson}
-          allBooks={books}
-          lang={lang}
-          darkMode={darkMode}
-          onToggleDarkMode={() => setDarkMode((d) => !d)}
-          onClose={() => setReaderState(null)}
-          onToggleLessonComplete={handleToggleComplete}
-          onUpdateBookOffset={(bookId, newOffset) =>
-            handleUpdateBook(bookId, { pageOffset: newOffset })
-          }
-          onUploadBookPdf={handleUploadBookPdf}
-        />
+        <Suspense fallback={null}>
+          <PdfReaderModal
+            initialBook={readerState.book}
+            initialBookPage={readerState.targetPage}
+            activeLesson={activeReaderLesson}
+            allBooks={books}
+            lang={lang}
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            onClose={() => setReaderState(null)}
+            onToggleLessonComplete={handleToggleComplete}
+            onUpdateBookOffset={(bookId, newOffset) =>
+              handleUpdateBook(bookId, { pageOffset: newOffset })
+            }
+            onUploadBookPdf={handleUploadBookPdf}
+          />
+        </Suspense>
       )}
     </div>
   );

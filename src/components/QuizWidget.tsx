@@ -5,7 +5,7 @@ import { CheckCircle2, XCircle, Trophy } from 'lucide-react';
 
 interface Props {
   questions: QuizQuestion[];
-  lang: 'ru' | 'uz';
+  lang: 'ru' | 'uz' | 'en';
 }
 
 export const QuizWidget: React.FC<Props> = ({ questions, lang }) => {

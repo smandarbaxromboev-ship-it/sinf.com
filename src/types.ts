@@ -8,6 +8,8 @@ export type AiTutorMode =
   | 'uzbek_tutor'
   | 'code_python';
 
+export type AppLang = 'ru' | 'uz' | 'en';
+
 export interface User {
   id: string;
   googleId: string;
@@ -17,7 +19,7 @@ export interface User {
   role: UserRole;
   grade: number;
   isOwner: boolean;
-  preferredLang: 'ru' | 'uz';
+  preferredLang: AppLang;
 }
 
 export interface Book {
