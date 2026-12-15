@@ -10,6 +10,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          three3d: ['three'],
           pdfjs: ['pdfjs-dist'],
           markdown: ['react-markdown', 'remark-gfm', 'remark-math', 'rehype-katex', 'katex'],
           icons: ['lucide-react'],

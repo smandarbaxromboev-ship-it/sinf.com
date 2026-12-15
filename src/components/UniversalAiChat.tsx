@@ -623,8 +623,9 @@ export const UniversalAiChat: React.FC<Props> = ({
             <div className="flex items-center gap-2 min-w-0">
               <Mascot
                 mood={loading ? 'thinking' : 'read'}
-                size={38}
+                size={48}
                 lang={lang}
+                showBubble={false}
                 interactive={false}
               />
               <div className="min-w-0">
@@ -765,7 +766,7 @@ export const UniversalAiChat: React.FC<Props> = ({
               <div className="flex justify-center">
                 <Mascot
                   mood="wave"
-                  size={70}
+                  size={120}
                   lang={lang}
                   grade={grade}
                   context="ai"

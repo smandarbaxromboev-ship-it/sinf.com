@@ -265,7 +265,7 @@ export const LoginScreen: React.FC<Props> = ({
 
           <Mascot
             mood="wave"
-            size={60}
+            size={112}
             lang={lang}
             grade={selectedGrade}
             context="login"

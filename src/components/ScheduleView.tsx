@@ -295,15 +295,6 @@ export const ScheduleView: React.FC<Props> = ({
       <div className="bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 dark:from-indigo-900 dark:via-indigo-950 dark:to-violet-950 rounded-3xl p-4 sm:p-6 text-white shadow-lg border border-white/10">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3.5 sm:mb-4">
           <div className="flex items-center gap-3">
-            <Mascot
-              mood={progressPercent === 100 && totalCount > 0 ? 'celebrate' : 'wave'}
-              size={54}
-              lang={preferredLang}
-              grade={activeGrade}
-              showBubble={false}
-              interactive={false}
-              className="hidden sm:inline-flex"
-            />
             <div>
               <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[11px] sm:text-xs font-semibold mb-1.5">
                 <span className="font-extrabold text-amber-300">{t.gradeFull(activeGrade)}</span>
@@ -354,11 +345,11 @@ export const ScheduleView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Живая ежедневная реплика маскота Доно на базе Gemini API */}
+        {/* Живая ежедневная реплика 3D-маскота Доно на базе Gemini API */}
         <div className="mt-3.5 pt-3 border-t border-white/15">
           <Mascot
             mood={progressPercent === 100 && totalCount > 0 ? 'celebrate' : 'wave'}
-            size={48}
+            size={108}
             lang={preferredLang}
             grade={activeGrade}
             context="schedule"

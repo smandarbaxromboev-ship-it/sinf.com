@@ -177,7 +177,7 @@ export const BooksCatalog: React.FC<Props> = ({
 
           <Mascot
             mood="read"
-            size={54}
+            size={100}
             lang={preferredLang}
             grade={gradeFilter === 'all' ? activeGrade : gradeFilter}
             context="books"
