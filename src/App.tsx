@@ -485,176 +485,212 @@ export function App() {
     : null;
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 lg:pb-10">
+    <div
+      className={`min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+        activeTab === 'ai' ? 'pb-0 lg:pb-6' : 'pb-22 lg:pb-10'
+      }`}
+    >
       <header className="sticky top-0 z-30 safe-top bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <BrandLogo size={36} />
-            <div className="min-w-0">
-              <div className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base leading-tight truncate">
-                {t.portalTitle}
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-5 py-2 sm:py-2.5 space-y-2 sm:space-y-0">
+          {/* Строка 1: бренд слева + быстрые элементы без переполнения даже на экране 320px */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <BrandLogo size={34} />
+              <div className="min-w-0">
+                <div className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base leading-tight truncate">
+                  {t.portalTitle}
+                </div>
+                <div className="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[230px] lg:max-w-xs">
+                  {t.portalSubtitle}
+                </div>
               </div>
-              <div className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[230px] md:max-w-xs">
-                {t.portalSubtitle}
+            </div>
+
+            <nav className="hidden lg:flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('schedule')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'schedule'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <CalendarDays className="w-4 h-4" />
+                {t.tabSchedule}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('books')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'books'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" />
+                {t.tabBooks} ({visibleBooksCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('ai')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  activeTab === 'ai'
+                    ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+                {t.tabAi}
+              </button>
+            </nav>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Переключатель 1–11 класса в 1 клик */}
+              <select
+                value={activeGrade}
+                onChange={(e) => handleSwitchGrade(Number(e.target.value))}
+                aria-label={t.selectGradeLabel}
+                className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-extrabold cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((g) => (
+                  <option key={g} value={g}>
+                    {t.gradeShort(g)}
+                  </option>
+                ))}
+              </select>
+
+              {/* На планшете и ПК переключатели языка и роли стоят в первой строке */}
+              <div className="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-[11px] font-bold">
+                {(['ru', 'uz', 'en'] as const).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => handleSwitchLang(code)}
+                    className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer ${
+                      lang === code
+                        ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {code === 'ru' ? 'Рус' : code === 'uz' ? 'O‘zb' : 'Eng'}
+                  </button>
+                ))}
+              </div>
+
+              <div className="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchRole('student')}
+                  title={t.roleStudent}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    user.role === 'student'
+                      ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">{t.roleStudent}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchRole('starosta')}
+                  title={t.roleStarosta}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                    user.role === 'starosta'
+                      ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">{t.roleStarosta}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                title={t.darkModeTitle}
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-300 transition active:scale-95 cursor-pointer"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+
+              <div className="flex items-center gap-1">
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.name}
+                    referrerPolicy="no-referrer"
+                    className="hidden sm:block w-8 h-8 rounded-full border border-slate-200 dark:border-slate-700 object-cover"
+                  />
+                ) : (
+                  <div className="hidden sm:flex w-8 h-8 rounded-full bg-indigo-600 text-white text-xs font-bold items-center justify-center">
+                    {user.name.slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title={t.logoutTitle}
+                  className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 active:scale-95 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
               </div>
             </div>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('schedule')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                activeTab === 'schedule'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <CalendarDays className="w-4 h-4" />
-              {t.tabSchedule}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('books')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                activeTab === 'books'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <BookOpen className="w-4 h-4" />
-              {t.tabBooks} ({visibleBooksCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('ai')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                activeTab === 'ai'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              {t.tabAi}
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {/* Переключатель 1–11 класса в 1 клик */}
-            <select
-              value={activeGrade}
-              onChange={(e) => handleSwitchGrade(Number(e.target.value))}
-              aria-label={t.selectGradeLabel}
-              className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-extrabold cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((g) => (
-                <option key={g} value={g}>
-                  {t.gradeShort(g)}
-                </option>
+          {/* Строка 2 ТОЛЬКО НА ТЕЛЕФОНЕ (<640px): удобные крупные кнопки языка и роли с подписями! */}
+          <div className="flex sm:hidden items-center justify-between gap-1.5 pt-0.5">
+            <div className="grid grid-cols-3 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-[11px] font-extrabold shrink-0">
+              {(['ru', 'uz', 'en'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => handleSwitchLang(code)}
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                    lang === code
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {code === 'ru' ? 'Рус' : code === 'uz' ? 'O‘zb' : 'Eng'}
+                </button>
               ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              title={t.darkModeTitle}
-              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-300 transition active:scale-95 cursor-pointer"
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => handleSwitchLang('ru')}
-                className={`px-2 py-1.5 rounded-lg transition cursor-pointer ${
-                  lang === 'ru'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                Рус
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchLang('uz')}
-                className={`px-2 py-1.5 rounded-lg transition cursor-pointer ${
-                  lang === 'uz'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                O‘zb
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchLang('en')}
-                className={`px-2 py-1.5 rounded-lg transition cursor-pointer ${
-                  lang === 'en'
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400'
-                }`}
-              >
-                Eng
-              </button>
             </div>
 
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl">
+            <div className="grid grid-cols-2 flex-1 max-w-[205px] bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl">
               <button
                 type="button"
                 onClick={() => handleSwitchRole('student')}
-                title={t.roleStudent}
-                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer truncate ${
                   user.role === 'student'
                     ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <GraduationCap className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                <span className="hidden md:inline">{t.roleStudent}</span>
+                <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.roleStudent}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSwitchRole('starosta')}
-                title={t.roleStarosta}
-                className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer truncate ${
                   user.role === 'starosta'
                     ? 'bg-amber-400 text-slate-950 shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
+                    : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
-                <ShieldCheck className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                <span className="hidden md:inline">{t.roleStarosta}</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1 pl-0.5">
-              {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.name}
-                  referrerPolicy="no-referrer"
-                  className="hidden sm:block w-8 h-8 rounded-full border border-slate-200 dark:border-slate-700 object-cover"
-                />
-              ) : (
-                <div className="hidden sm:flex w-8 h-8 rounded-full bg-indigo-600 text-white text-xs font-bold items-center justify-center">
-                  {user.name.slice(0, 1).toUpperCase()}
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={handleLogout}
-                title={t.logoutTitle}
-                className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 active:scale-95 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{t.roleStarosta}</span>
               </button>
             </div>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3.5 sm:pt-5">
+      <main className="max-w-6xl mx-auto px-2.5 sm:px-5 pt-2.5 sm:pt-5">
         {activeTab === 'schedule' && (
           <ScheduleView
             lessons={lessons}
@@ -756,11 +792,12 @@ export function App() {
         </button>
       </div>
 
+      {/* Плавающая кнопка быстрого вызова шторки ИИ только на ПК (на телефоне и планшете уже есть нижняя навигация, чтобы не перекрывать кнопки уроков!) */}
       {activeTab !== 'ai' && !floatingAiOpen && (
         <button
           type="button"
           onClick={() => setFloatingAiOpen(true)}
-          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-22 lg:bottom-6 right-3.5 sm:right-6 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-extrabold text-xs sm:text-sm shadow-xl active:scale-95 transition cursor-pointer"
+          className="hidden lg:inline-flex fixed bottom-6 right-6 z-40 items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-extrabold text-sm shadow-xl active:scale-95 transition cursor-pointer"
         >
           <Sparkles className="w-4 h-4 text-amber-300" />
           <span>{t.askAiFloating}</span>

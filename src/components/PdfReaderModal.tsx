@@ -360,8 +360,9 @@ export const PdfReaderModal: React.FC<Props> = ({
       ? false
       : box.w >= 740 || (box.w >= 620 && box.w > box.h * 1.05);
   const pad = isCompactPhone ? 6 : 22;
-  const availW = Math.max(220, box.w - pad * 2);
-  const availH = Math.max(220, box.h - pad * 2 - (isCompactPhone ? 46 : 56));
+  const framePad = isCompactPhone ? 16 : 24;
+  const availW = Math.max(190, box.w - pad * 2 - framePad);
+  const availH = Math.max(200, box.h - pad * 2 - (isCompactPhone ? 54 : 60));
   const pageW = Math.floor(
     Math.min(double ? availW / 2 : availW, availH * ratio) * zoom
   );
@@ -1222,12 +1223,12 @@ export const PdfReaderModal: React.FC<Props> = ({
 
       {/* Адаптивная верхняя панель для телефона, планшета и ПК */}
       <div className="safe-top bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2.5 sm:px-5 py-2 z-20 space-y-2">
-        {/* Строка 1: выбор книги, перелистывание, 1/2 стр., зум, тема, закрытие */}
+        {/* Строка 1: выбор книги, перелистывание и закрытие — идеально влезает даже на экран 320px! */}
         <div className="flex items-center justify-between gap-1.5 sm:gap-2">
           <select
             value={currentBook.id}
             onChange={(e) => handleBookSwitch(e.target.value)}
-            className="min-w-0 flex-1 sm:flex-initial max-w-[148px] sm:max-w-[240px] md:max-w-[280px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate"
+            className="min-w-0 flex-1 sm:flex-initial max-w-[140px] sm:max-w-[240px] md:max-w-[280px] min-h-[36px] px-2 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate"
           >
             {(selectableBooks.length > 0 ? selectableBooks : allBooks).map((b) => (
               <option key={b.id} value={b.id}>
@@ -1236,7 +1237,7 @@ export const PdfReaderModal: React.FC<Props> = ({
             ))}
           </select>
 
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-1.5 py-1 rounded-xl shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-100 dark:bg-slate-800 px-1 sm:px-1.5 py-1 rounded-xl shrink-0">
             <button type="button" onClick={goPrev} disabled={cur <= 1} className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 active:scale-90 cursor-pointer">
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -1246,20 +1247,20 @@ export const PdfReaderModal: React.FC<Props> = ({
                 const v = parseInt(pageInput, 10);
                 if (!isNaN(v)) jumpToBookPage(v);
               }}
-              className="flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="flex items-center gap-0.5 sm:gap-1 text-xs font-semibold text-slate-700 dark:text-slate-300"
             >
               <input
                 type="number"
                 value={pageInput}
                 onChange={(e) => setPageInput(e.target.value)}
-                className="w-11 sm:w-14 text-center py-0.5 sm:py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
+                className="w-10 sm:w-14 text-center py-0.5 sm:py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-bold text-slate-900 dark:text-white"
               />
               <span className="text-[11px] text-slate-500 dark:text-slate-400">/{total ? Math.max(1, total - currentBook.pageOffset) : '…'}</span>
             </form>
             <button type="button" onClick={goNext} disabled={total > 0 && shownLast >= total} className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 active:scale-90 cursor-pointer">
               <ChevronRight className="w-4 h-4" />
             </button>
-            <div className="flex items-center gap-0.5 sm:gap-1 pl-1 border-l border-slate-200 dark:border-slate-700">
+            <div className="hidden sm:flex items-center gap-1 pl-1 border-l border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => setSpreadPref(double ? 'single' : 'double')}
@@ -1283,7 +1284,7 @@ export const PdfReaderModal: React.FC<Props> = ({
                 }`}
               >
                 {double ? <BookOpen className="w-3.5 h-3.5" /> : <FileText className="w-3.5 h-3.5" />}
-                <span className="hidden xs:inline sm:inline">
+                <span>
                   {double
                     ? lang === 'uz'
                       ? '2 bet'
@@ -1297,10 +1298,10 @@ export const PdfReaderModal: React.FC<Props> = ({
                     : '1 стр.'}
                 </span>
               </button>
-              <button type="button" onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))} className="hidden sm:inline-flex p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer">
+              <button type="button" onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.15).toFixed(2)))} className="p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer">
                 <ZoomOut className="w-4 h-4" />
               </button>
-              <button type="button" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))} className="hidden sm:inline-flex p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer">
+              <button type="button" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.15).toFixed(2)))} className="p-1 rounded hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer">
                 <ZoomIn className="w-4 h-4" />
               </button>
             </div>
@@ -1344,21 +1345,21 @@ export const PdfReaderModal: React.FC<Props> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={t.downloadPdfTitle}
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 cursor-pointer"
+                className="hidden sm:inline-flex p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
               </a>
             )}
-            <button type="button" onClick={() => setShowOffsetBar((v) => !v)} className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer">
+            <button type="button" onClick={() => setShowOffsetBar((v) => !v)} className="hidden sm:inline-flex p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer">
               <SlidersHorizontal className="w-4 h-4" />
             </button>
-            <button type="button" onClick={onClose} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 active:scale-95 cursor-pointer">
+            <button type="button" onClick={onClose} className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 active:scale-95 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Строка 2 для телефона и портретного планшета: крупные удобные кнопки под палец */}
+        {/* Строка 2 для телефона и портретного планшета: все действия удобно под палец без вылезания за экран */}
         <div className="flex md:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
@@ -1378,7 +1379,7 @@ export const PdfReaderModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onToggleLessonComplete(activeLesson.id)}
-              className={`min-h-[38px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition active:scale-[0.98] cursor-pointer ${
+              className={`min-h-[38px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition active:scale-[0.98] cursor-pointer shrink-0 ${
                 activeLesson.completed ? 'bg-emerald-700 text-white' : 'bg-emerald-600 text-white'
               }`}
             >
@@ -1388,11 +1389,29 @@ export const PdfReaderModal: React.FC<Props> = ({
           )}
 
           <div className="flex sm:hidden items-center gap-1 shrink-0">
-            <button type="button" onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.2).toFixed(2)))} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            <button type="button" onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.2).toFixed(2)))} className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
               <ZoomOut className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.2).toFixed(2)))} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+            <button type="button" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.2).toFixed(2)))} className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
               <ZoomIn className="w-4 h-4" />
+            </button>
+            {currentBook.pdfUrl && (
+              <a
+                href={currentBook.pdfUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={t.downloadPdfTitle}
+                className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-indigo-600 dark:text-indigo-400"
+              >
+                <Download className="w-4 h-4" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowOffsetBar((v) => !v)}
+              className="min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -1445,7 +1464,9 @@ export const PdfReaderModal: React.FC<Props> = ({
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="flex-1 overflow-auto bg-gradient-to-b from-slate-800 to-slate-950 relative"
+          className={`flex-1 overflow-y-auto ${
+            zoom > 1.02 ? 'overflow-x-auto' : 'overflow-x-hidden'
+          } bg-gradient-to-b from-slate-800 to-slate-950 relative`}
         >
           {source.loading ? (
             <div className="h-full flex flex-col items-center justify-center gap-3 text-white">
@@ -1468,7 +1489,10 @@ export const PdfReaderModal: React.FC<Props> = ({
               </div>
             </div>
           ) : (
-            <div className="min-h-full flex flex-col items-center justify-center py-2 sm:py-5 gap-2.5 sm:gap-4 safe-bottom" style={{ minWidth: bookW + pad * 2 }}>
+            <div
+              className="min-h-full flex flex-col items-center justify-center py-2 sm:py-5 gap-2.5 sm:gap-4 safe-bottom"
+              style={zoom > 1.02 ? { minWidth: bookW + pad * 2 + 16 } : undefined}
+            >
               {renderBook()}
 
               <div className="px-3.5 py-2 rounded-2xl bg-slate-900/90 border border-white/10 text-white flex items-center gap-3 w-[calc(100%-16px)] max-w-lg">

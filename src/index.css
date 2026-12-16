@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+@theme {
+  --breakpoint-xs: 400px;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {

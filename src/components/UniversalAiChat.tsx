@@ -560,7 +560,7 @@ export const UniversalAiChat: React.FC<Props> = ({
       className={`bg-white dark:bg-slate-900 flex overflow-hidden relative ${
         isCompactDrawer
           ? 'h-dvh w-full flex-col safe-top safe-bottom'
-          : 'rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm h-[calc(100dvh-138px)] md:h-[calc(100dvh-154px)] lg:h-[calc(100dvh-116px)] min-h-[460px]'
+          : 'rounded-2xl sm:rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm h-[calc(100dvh-168px-env(safe-area-inset-bottom,0px))] sm:h-[calc(100dvh-142px)] md:h-[calc(100dvh-154px)] lg:h-[calc(100dvh-116px)] min-h-[380px]'
       } ${isDraggingFile ? 'ring-4 ring-indigo-500' : ''}`}
     >
       <input
@@ -618,12 +618,12 @@ export const UniversalAiChat: React.FC<Props> = ({
 
       <div className="flex-1 flex flex-col min-w-0 h-full">
         {/* Верхний бар ULTRA AI */}
-        <div className="px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+        <div className="px-2.5 sm:px-4 py-2 sm:py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1.5 sm:space-y-2">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <Mascot
                 mood={loading ? 'thinking' : 'read'}
-                size={48}
+                size={38}
                 lang={lang}
                 showBubble={false}
                 interactive={false}
@@ -638,13 +638,13 @@ export const UniversalAiChat: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {messages.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClearCurrentChat}
                   title={t.clearChatBtn}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 text-xs font-bold transition cursor-pointer"
+                  className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 text-xs font-bold transition cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t.clearChatBtn}</span>
@@ -654,7 +654,7 @@ export const UniversalAiChat: React.FC<Props> = ({
               <select
                 value={model}
                 onChange={(e) => setModel(e.target.value as any)}
-                className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="max-w-[114px] sm:max-w-none min-h-[34px] px-2 sm:px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] sm:text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <option value="web_2026">{t.modelMax}</option>
                 <option value="fast">{t.modelFast}</option>
@@ -665,9 +665,11 @@ export const UniversalAiChat: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setShowHistoryMobile((v) => !v)}
-                  className="md:hidden px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+                  title={t.historyBtn}
+                  className="md:hidden min-h-[34px] px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
                 >
-                  {t.historyBtn}
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span className="hidden xs:inline">{t.historyBtn}</span>
                 </button>
               )}
 
@@ -995,7 +997,7 @@ export const UniversalAiChat: React.FC<Props> = ({
         </div>
 
         {/* Поле ввода с фото, вставкой скриншотов и голосовым вводом */}
-        <div className="p-3 sm:p-4 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="p-2.5 sm:p-4 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 space-y-2">
           {uiNotice && (
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-medium">
               <span>{uiNotice}</span>
@@ -1040,22 +1042,22 @@ export const UniversalAiChat: React.FC<Props> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title={t.attachPhotoTitle}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-800 active:scale-95 text-slate-700 dark:text-slate-300 transition shrink-0 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-800 active:scale-95 text-slate-700 dark:text-slate-300 transition shrink-0 cursor-pointer"
             >
-              <Camera className="w-5 h-5" />
+              <Camera className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
 
             <button
               type="button"
               onClick={toggleVoiceInput}
               title={t.voiceBtnTitle}
-              className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl border transition active:scale-95 shrink-0 cursor-pointer ${
+              className={`min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl sm:rounded-2xl border transition active:scale-95 shrink-0 cursor-pointer ${
                 isRecording
                   ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
                   : 'border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
               }`}
             >
-              {isRecording ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+              {isRecording ? <MicOff className="w-4 h-4 sm:w-5 sm:h-5" /> : <Mic className="w-4 h-4 sm:w-5 sm:h-5" />}
             </button>
 
             <textarea
@@ -1070,15 +1072,15 @@ export const UniversalAiChat: React.FC<Props> = ({
                 }
               }}
               placeholder={t.chatInputPlaceholder}
-              className="flex-1 min-w-0 max-h-32 px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="flex-1 min-w-0 max-h-28 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
 
             <button
               type="submit"
               disabled={loading || (!input.trim() && !attachedImage)}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 disabled:opacity-40 text-white shadow-sm transition shrink-0 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl sm:rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 disabled:opacity-40 text-white shadow-sm transition shrink-0 cursor-pointer"
             >
-              <Send className="w-5 h-5" />
+              <Send className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           </form>
         </div>

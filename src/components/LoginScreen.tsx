@@ -257,15 +257,15 @@ export const LoginScreen: React.FC<Props> = ({
         )}
       </div>
 
-      <div className="my-auto max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white dark:bg-slate-900 rounded-3xl shadow-lg overflow-hidden border border-white/10">
-        <div className="md:col-span-5 bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 p-5 sm:p-7 text-white flex flex-col justify-between gap-4 sm:gap-6">
+      <div className="my-auto max-w-4xl w-full mx-auto grid md:grid-cols-12 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl shadow-lg overflow-hidden border border-white/10">
+        <div className="md:col-span-5 bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 p-4 sm:p-7 text-white flex flex-col justify-between gap-3 sm:gap-6">
           <div className="flex items-center justify-between">
-            <BrandLogo size={42} withText light lang={lang} grade={selectedGrade} />
+            <BrandLogo size={38} withText light lang={lang} grade={selectedGrade} />
           </div>
 
           <Mascot
             mood="wave"
-            size={112}
+            size={108}
             lang={lang}
             grade={selectedGrade}
             context="login"
@@ -273,9 +273,9 @@ export const LoginScreen: React.FC<Props> = ({
             bubbleText={t.mascotLoginBubble}
           />
 
-          <div className="space-y-2.5 sm:space-y-3.5">
-            <h1 className="text-base sm:text-xl font-extrabold leading-snug">{t.loginHeroTitle}</h1>
-            <ul className="hidden sm:block space-y-2.5 text-xs sm:text-sm text-indigo-100">
+          <div className="hidden md:block space-y-3">
+            <h1 className="text-lg sm:text-xl font-extrabold leading-snug">{t.loginHeroTitle}</h1>
+            <ul className="space-y-2.5 text-xs sm:text-sm text-indigo-100">
               <li className="flex items-center gap-2.5">
                 <CalendarDays className="w-4 h-4 text-emerald-300 shrink-0" />
                 <span>{t.loginFeatSchedule}</span>
@@ -290,10 +290,10 @@ export const LoginScreen: React.FC<Props> = ({
               </li>
             </ul>
           </div>
-          <div className="hidden sm:block text-xs text-indigo-200">{t.loginRegionFooter}</div>
+          <div className="hidden md:block text-xs text-indigo-200">{t.loginRegionFooter}</div>
         </div>
 
-        <div className="md:col-span-7 p-5 sm:p-7 flex flex-col justify-center bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+        <div className="md:col-span-7 p-4 sm:p-7 flex flex-col justify-center bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
           <h2 className="text-xl sm:text-2xl font-extrabold">{t.loginHeading}</h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 mb-3">
             {t.loginSubtitle}

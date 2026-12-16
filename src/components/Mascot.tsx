@@ -152,7 +152,16 @@ export const Mascot: React.FC<Props> = ({
   const [askOpen, setAskOpen] = useState(false);
   const [question, setQuestion] = useState('');
   const [speaking, setSpeaking] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const clickCounterRef = useRef(0);
+
+  useEffect(() => {
+    const onResize = () => setIsMobileViewport(window.innerWidth < 640);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const fetchGeminiPhrase = useCallback(
     async (overrideMode?: MascotContext | 'ask', customQuestion?: string) => {
@@ -258,7 +267,8 @@ export const Mascot: React.FC<Props> = ({
 
   const effectiveMood: MascotMood = loading ? 'thinking' : aiMood || mood;
   const activeText = aiText || bubbleText;
-  const isHeroSize = size >= 84;
+  const renderedSize = isMobileViewport && size >= 84 ? Math.min(size, 74) : size;
+  const isHeroSize = renderedSize >= 70;
   const tooltipText =
     lang === 'uz'
       ? '3D Dononi aylantiring yoki yangi AI fikr uchun ustiga bosing!'
@@ -268,16 +278,14 @@ export const Mascot: React.FC<Props> = ({
 
   return (
     <div
-      className={`inline-flex ${
-        isHeroSize && showBubble ? 'flex-col sm:flex-row items-center' : 'items-center'
-      } gap-3 select-none max-w-full ${className}`}
+      className={`flex items-center gap-2.5 sm:gap-3.5 select-none max-w-full ${className}`}
     >
       <div className="relative shrink-0 flex flex-col items-center">
         <div
           aria-hidden="true"
           style={{
-            width: Math.round(size * 0.92),
-            height: Math.round(size * 0.92),
+            width: Math.round(renderedSize * 0.92),
+            height: Math.round(renderedSize * 0.92),
             background:
               'radial-gradient(circle, rgba(250,204,21,0.32) 0%, rgba(56,189,248,0.20) 48%, rgba(99,102,241,0) 74%)',
           }}
@@ -286,14 +294,14 @@ export const Mascot: React.FC<Props> = ({
         <Suspense
           fallback={
             <div
-              style={{ width: size, height: size }}
+              style={{ width: renderedSize, height: renderedSize }}
               className="rounded-full bg-gradient-to-br from-indigo-500/30 to-violet-600/30 animate-pulse"
             />
           }
         >
           <Dono3DCanvas
             mood={effectiveMood}
-            size={size}
+            size={renderedSize}
             speaking={speaking}
             jumpTrigger={jumpTrigger}
             interactive={interactive}
@@ -304,20 +312,20 @@ export const Mascot: React.FC<Props> = ({
 
         {interactive && isHeroSize && (
           <span
-            className={`-mt-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide shadow-xs pointer-events-none ${
+            className={`-mt-1.5 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold tracking-wide shadow-xs pointer-events-none whitespace-nowrap ${
               lightBubble
                 ? 'bg-amber-400 text-slate-950'
                 : 'bg-indigo-600 text-white'
             }`}
           >
-            {lang === 'uz' ? '✨ 3D • 360°' : lang === 'en' ? '✨ 3D • Spin' : '✨ 3D • Крути 360°'}
+            {lang === 'uz' ? '✨ 3D • 360°' : lang === 'en' ? '✨ 3D • Spin' : '✨ 3D • 360°'}
           </span>
         )}
       </div>
 
       {showBubble && (activeText || loading) && (
         <div
-          className={`relative min-w-0 flex-1 max-w-xl px-3.5 py-2.5 rounded-2xl border text-xs leading-snug shadow-sm transition ${
+          className={`relative min-w-0 flex-1 max-w-xl px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-2xl border text-xs leading-snug shadow-sm transition text-left ${
             lightBubble
               ? 'bg-indigo-950/60 border-white/25 text-white'
               : 'bg-white dark:bg-slate-800 border-indigo-200/80 dark:border-indigo-700/70 text-slate-800 dark:text-slate-100'

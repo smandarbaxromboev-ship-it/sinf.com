@@ -292,22 +292,22 @@ export const ScheduleView: React.FC<Props> = ({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Верхняя карточка прогресса, маскота Доно и ташкентского времени */}
-      <div className="bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 dark:from-indigo-900 dark:via-indigo-950 dark:to-violet-950 rounded-3xl p-4 sm:p-6 text-white shadow-lg border border-white/10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3.5 sm:mb-4">
-          <div className="flex items-center gap-3">
-            <div>
-              <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[11px] sm:text-xs font-semibold mb-1.5">
+      <div className="bg-gradient-to-r from-indigo-600 via-indigo-700 to-violet-700 dark:from-indigo-900 dark:via-indigo-950 dark:to-violet-950 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 text-white shadow-lg border border-white/10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3 sm:mb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="min-w-0">
+              <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white/15 text-[11px] sm:text-xs font-semibold mb-1.5">
                 <span className="font-extrabold text-amber-300">{t.gradeFull(activeGrade)}</span>
                 <span>•</span>
                 <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>{tashkentInfo?.currentTimeFormatted || 'UTC+5'}</span>
+                <span className="truncate">{tashkentInfo?.currentTimeFormatted || 'UTC+5'}</span>
                 {isSmartDay && (
                   <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-extrabold text-[10px] uppercase">
                     {tashkentInfo?.smartLabel}
                   </span>
                 )}
               </div>
-              <div className="flex items-baseline gap-2.5">
+              <div className="flex flex-wrap items-baseline gap-2">
                 <h2 className="text-xl sm:text-3xl font-extrabold tracking-tight">
                   {activeDayMeta.full}
                 </h2>
@@ -318,9 +318,9 @@ export const ScheduleView: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="bg-white/15 rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3 sm:text-right sm:min-w-[210px]">
+          <div className="bg-white/15 rounded-2xl px-3 py-2 sm:px-4 sm:py-3 sm:text-right sm:min-w-[210px] flex sm:block items-center justify-between gap-2">
             <div className="text-[11px] sm:text-xs text-indigo-100 font-medium">{t.personalProgress}</div>
-            <div className="text-sm sm:text-lg font-extrabold mt-0.5">
+            <div className="text-xs sm:text-lg font-extrabold sm:mt-0.5 shrink-0">
               {t.progressSummary(doneCount, totalCount, activeDayMeta.target)}
             </div>
           </div>
@@ -440,9 +440,9 @@ export const ScheduleView: React.FC<Props> = ({
                   : 'border-slate-200/90 dark:border-slate-800'
               }`}
             >
-              <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
                 <div className="flex-1 min-w-0 space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <span
                       className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg text-xs font-extrabold text-white"
                       style={{ backgroundColor: accentColor }}
@@ -456,15 +456,15 @@ export const ScheduleView: React.FC<Props> = ({
                     </span>
 
                     {lesson.room && (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-800 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg">
-                        <UserCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                        {lesson.room}
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-800 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg max-w-full truncate">
+                        <UserCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span className="truncate">{lesson.room}</span>
                       </span>
                     )}
 
                     {lesson.isReplaced && (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-900 dark:text-amber-200 bg-amber-100 dark:bg-amber-950/70 px-2.5 py-1 rounded-lg">
-                        <RefreshCw className="w-3.5 h-3.5" />
+                        <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                         {t.replacementBadge}
                         {lesson.replacementNote ? `: ${lesson.replacementNote}` : ''}
                       </span>
@@ -472,7 +472,7 @@ export const ScheduleView: React.FC<Props> = ({
                   </div>
 
                   <h3
-                    className={`text-lg font-extrabold leading-snug ${
+                    className={`text-base sm:text-lg font-extrabold leading-snug ${
                       lesson.completed
                         ? 'text-slate-500 dark:text-slate-400 line-through decoration-emerald-500/60'
                         : 'text-slate-900 dark:text-white'
@@ -486,16 +486,16 @@ export const ScheduleView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => onOpenLessonHomework(lesson)}
-                      className="w-full text-left group flex items-center justify-between gap-3 p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 border border-indigo-200/70 dark:border-indigo-800/60 transition cursor-pointer"
+                      className="w-full text-left group flex flex-col xs:flex-row sm:flex-row xs:items-center sm:items-center justify-between gap-2.5 sm:gap-3 p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 border border-indigo-200/70 dark:border-indigo-800/60 transition cursor-pointer"
                     >
                       <div className="flex items-start gap-2.5 min-w-0">
                         <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-indigo-950 dark:text-indigo-100 break-words">
+                          <div className="text-xs sm:text-sm font-bold text-indigo-950 dark:text-indigo-100 break-words">
                             {lesson.homeworkText || t.openBookDefault}
                           </div>
-                          <div className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80 mt-0.5 flex flex-wrap items-center gap-2">
-                            <span>📘 {lesson.book?.title || t.openBookDefault}</span>
+                          <div className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="truncate max-w-[230px] sm:max-w-none">📘 {lesson.book?.title || t.openBookDefault}</span>
                             {lesson.homeworkPage && (
                               <span className="font-semibold text-indigo-800 dark:text-indigo-300">
                                 {t.jumpToPageHint(lesson.homeworkPage)}
@@ -505,16 +505,13 @@ export const ScheduleView: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      <span className="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 group-hover:bg-indigo-700 text-white text-xs font-bold shadow-2xs">
+                      <span className="self-end xs:self-center sm:self-center shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 group-hover:bg-indigo-700 text-white text-xs font-bold shadow-2xs">
                         {t.pageBtn(lesson.homeworkPage)}
                       </span>
                     </button>
                   ) : (
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
-                      <span>{lesson.homeworkText || t.noBookLessonLabel}</span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {t.noBookLessonLabel}
-                      </span>
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
+                      {lesson.homeworkText || t.noBookLessonLabel}
                     </div>
                   )}
 
@@ -575,7 +572,7 @@ export const ScheduleView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onToggleComplete(lesson.id)}
-                    className={`w-full sm:w-auto min-w-[142px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl font-bold text-sm transition active:scale-95 cursor-pointer ${
+                    className={`w-full sm:w-auto min-w-[136px] min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-3 rounded-xl sm:rounded-2xl font-bold text-xs sm:text-sm transition active:scale-95 cursor-pointer ${
                       lesson.completed
                         ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
                         : 'bg-slate-100 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 hover:text-emerald-700 dark:hover:text-emerald-300 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
