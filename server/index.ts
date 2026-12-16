@@ -82,28 +82,99 @@ const SUBJECT_NAMES_EN: Record<string, string> = {
 
 const PORT = Number(process.env.PORT || 3000);
 const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
-const JWT_SECRET = process.env.JWT_SECRET || 'sinf8-uzbekistan-smart-class-portal-2026-secret';
+const JWT_SECRET =
+  process.env.JWT_SECRET?.trim() ||
+  crypto
+    .createHash('sha256')
+    .update(
+      `sinfdosh-jwt-v3:${process.env.GEMINI_API_KEY || ''}:${process.env.GOOGLE_CLIENT_SECRET || ''}:${
+        process.env.MONGODB_URI || ''
+      }:uz-portal-salt`
+    )
+    .digest('hex');
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
-const GOOGLE_REDIRECT_URI = `${APP_URL}/api/auth/google/callback`;
 const CURL_BIN = process.platform === 'win32' ? 'curl.exe' : 'curl';
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
-const COOKIE_SECURE = IS_VERCEL || APP_URL.startsWith('https://');
+
+export function redactSecrets(input: unknown): string {
+  let out = String(input ?? '');
+  if (!out) return '';
+
+  const secretValues = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_CLIENT_SECRET,
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.MONGODB_URI,
+    process.env.JWT_SECRET,
+  ];
+  for (const val of secretValues) {
+    const trimmed = val?.trim();
+    if (trimmed && trimmed.length >= 6) {
+      out = out.split(trimmed).join('[REDACTED]');
+    }
+  }
+
+  return out
+    .replace(/AIza[0-9A-Za-z_-]{15,}/g, '[REDACTED]')
+    .replace(/AQ\.[0-9A-Za-z_.-]{15,}/g, '[REDACTED]')
+    .replace(/GOCSPX-[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/\b\d{8,}-[0-9a-zA-Z_-]+\.apps\.googleusercontent\.com\b/gi, '[REDACTED]')
+    .replace(/mongodb(?:\+srv)?:\/\/[^\s"'<>]+/gi, '[REDACTED]')
+    .replace(/_mongodb\._tcp\.[^\s"'<>]+/gi, '[REDACTED]')
+    .replace(/\b(?:GEMINI_API_KEY|GOOGLE_CLIENT_SECRET|GOOGLE_CLIENT_ID|MONGODB_URI|JWT_SECRET)\b/g, '[SECRET]');
+}
+
+const BLOCKED_PATH_REGEX =
+  /(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|\.vercel(?:\/|$)|\.vscode(?:\/|$)|\.npmrc|server(?:\/|$)|data(?:\/|$)|fallback-store|package(?:-lock)?\.json|tsconfig\.json|vite\.config|vercel\.json)|(?:\.(?:pem|key|crt|env|log|sqlite|map)$)/i;
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+// Первая линия защиты: строгие заголовки безопасности и 100% блокировка любых попыток чтения .env, .git, конфигов и серверных файлов
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+
+  const rawUrl = String(req.originalUrl || req.url || '');
+  let decodedPath = req.path || '';
+  try {
+    decodedPath = decodeURIComponent(rawUrl.split('?')[0]);
+  } catch {
+    res.status(400).end();
+    return;
+  }
+
+  if (
+    rawUrl.includes('\0') ||
+    decodedPath.includes('\0') ||
+    decodedPath.includes('..') ||
+    /%2e/i.test(rawUrl) ||
+    BLOCKED_PATH_REGEX.test(decodedPath)
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).end();
+    return;
+  }
+
+  next();
+});
+
 app.use(express.json({ limit: '35mb' }));
 app.use(cookieParser());
 
-// Для serverless: гарантируем подключение к MongoDB перед каждым API-запросом, ошибки всегда в JSON
+// Для serverless: гарантируем подключение к MongoDB перед каждым API-запросом без утечки деталей подключения
 app.use('/api', async (_req, res, next) => {
   try {
     await connectMongoDB();
     next();
   } catch (err: any) {
-    console.error('MongoDB connect error:', err?.message || err);
-    res.status(503).json({ error: err?.message || 'База данных недоступна' });
+    console.error('Database init error:', redactSecrets(err?.message || err));
+    res.status(503).json({ error: 'Сервис временно недоступен' });
   }
 });
 
@@ -549,6 +620,10 @@ async function upsertGoogleUserAndSetCookie(
 // ==================== GOOGLE OAUTH 2.0 ====================
 app.get('/api/auth/google', (req, res) => {
   const { clientId } = getGoogleCreds();
+  if (!clientId) {
+    res.redirect('/?auth_error=google_unavailable');
+    return;
+  }
   const redirectUri = getDynamicRedirectUri(req);
   const responseType = req.query.flow === 'code' ? 'code' : 'token';
   if (req.query.role === 'starosta' || req.query.role === 'student') {
@@ -603,14 +678,14 @@ app.post('/api/auth/google/access-token', async (req, res) => {
 
     if (!tokenInfoResp.ok) {
       res.status(401).json({
-        error: tokenInfoResp.data?.error_description || 'Токен доступа Google недействителен',
+        error: 'Токен доступа Google недействителен',
       });
       return;
     }
 
     const tokenInfo = tokenInfoResp.data;
     if (clientId && tokenInfo.aud !== clientId && tokenInfo.azp !== clientId) {
-      res.status(401).json({ error: 'Токен выдан для другого GOOGLE_CLIENT_ID' });
+      res.status(401).json({ error: 'Недействительный токен авторизации Google' });
       return;
     }
 
@@ -639,7 +714,8 @@ app.post('/api/auth/google/access-token', async (req, res) => {
 
     res.json({ ok: true });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Ошибка проверки Google OAuth токена' });
+    console.error('Google OAuth error:', redactSecrets(err?.message || err));
+    res.status(500).json({ error: 'Ошибка авторизации через Google' });
   }
 });
 
@@ -648,7 +724,7 @@ app.post('/api/auth/google/gsi', async (req, res) => {
     const { clientId } = getGoogleCreds();
     const credential = String(req.body?.credential || '').trim();
     if (!credential) {
-      res.status(400).json({ error: 'Не передан Google credential токен' });
+      res.status(400).json({ error: 'Не передан токен авторизации' });
       return;
     }
 
@@ -658,12 +734,12 @@ app.post('/api/auth/google/gsi', async (req, res) => {
     const payload = verifyResp.data;
 
     if (!verifyResp.ok || !payload?.sub || !payload?.email) {
-      res.status(401).json({ error: payload?.error_description || 'Недействительный токен Google' });
+      res.status(401).json({ error: 'Недействительный токен авторизации Google' });
       return;
     }
 
     if (clientId && payload.aud !== clientId) {
-      res.status(401).json({ error: 'Несовпадение GOOGLE_CLIENT_ID в токене' });
+      res.status(401).json({ error: 'Недействительный токен авторизации Google' });
       return;
     }
 
@@ -686,7 +762,8 @@ app.post('/api/auth/google/gsi', async (req, res) => {
 
     res.json({ ok: true });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Ошибка проверки Google токена' });
+    console.error('Google GSI error:', redactSecrets(err?.message || err));
+    res.status(500).json({ error: 'Ошибка проверки токена Google' });
   }
 });
 
@@ -824,7 +901,8 @@ app.post('/api/auth/guest', async (req, res) => {
     setSessionCookie(req, res, sessionUser);
     res.json({ user: sessionUser });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Ошибка быстрого входа' });
+    console.error('Guest auth error:', redactSecrets(err?.message || err));
+    res.status(500).json({ error: 'Ошибка быстрого входа' });
   }
 });
 
@@ -947,7 +1025,8 @@ app.post('/api/auth/register', async (req, res) => {
     setSessionCookie(req, res, sessionUser);
     res.json({ user: sessionUser });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Ошибка регистрации' });
+    console.error('Register error:', redactSecrets(err?.message || err));
+    res.status(500).json({ error: 'Ошибка регистрации' });
   }
 });
 
@@ -1019,7 +1098,8 @@ app.post('/api/auth/login', async (req, res) => {
     setSessionCookie(req, res, sessionUser);
     res.json({ user: sessionUser });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Ошибка входа' });
+    console.error('Login error:', redactSecrets(err?.message || err));
+    res.status(500).json({ error: 'Ошибка входа' });
   }
 });
 
@@ -1028,9 +1108,7 @@ app.get('/api/auth/me', async (req, res) => {
   const { clientId } = getGoogleCreds();
   res.json({
     user,
-    oauthRedirectUri: getDynamicRedirectUri(req),
-    googleClientId: clientId,
-    googleClientIdConfigured: Boolean(clientId),
+    googleEnabled: Boolean(clientId),
   });
 });
 
@@ -1251,7 +1329,8 @@ app.post('/api/books/:id/cache-offline', requireAuth, async (req, res) => {
     fs.writeFileSync(path.join(CACHE_PDF_DIR, `${id}.url`), book.pdfUrl, 'utf8');
     res.json({ ok: true, book: formatBook(book) });
   } catch (err: any) {
-    res.status(500).json({ error: err?.message || 'Не удалось сохранить книгу офлайн' });
+    console.error('Offline cache error:', redactSecrets(err?.message || err));
+    res.status(500).json({ error: 'Не удалось сохранить книгу офлайн' });
   }
 });
 
@@ -1412,8 +1491,9 @@ app.all('/api/books/:id/pdf', async (req, res) => {
     });
     nodeStream.pipe(res);
   } catch (err: any) {
+    console.error('PDF stream error:', redactSecrets(err?.message || err));
     if (!res.headersSent) {
-      res.status(502).json({ error: err?.message || 'Ошибка загрузки PDF' });
+      res.status(502).json({ error: 'Ошибка загрузки PDF' });
     }
   }
 });
@@ -1580,7 +1660,7 @@ app.get('/api/bootstrap', async (req, res) => {
 
   res.json({
     user,
-    googleClientId: clientId,
+    googleEnabled: Boolean(clientId),
     lessons,
     tashkentInfo,
     books: allBooks.map(formatBook),
@@ -2018,7 +2098,7 @@ app.post('/api/ai/explain-crop', requireAuth, async (req, res) => {
 
     res.json({ answer: result.answer, quiz: result.quiz });
   } catch (err: any) {
-    console.error('Gemini explain-crop error:', err);
+    console.error('Gemini explain-crop error:', redactSecrets(err?.message || err));
     const errLang = normalizeLang(req.body?.lang || user?.preferredLang);
     const localizedErr = localizeAiError(err, errLang);
     if (wantStream) {
@@ -2098,9 +2178,9 @@ app.post('/api/ai/mascot', async (req, res) => {
       source: 'gemini',
     });
   } catch (err: any) {
-    console.error('Gemini mascot error:', err?.message || err);
+    console.error('Gemini mascot error:', redactSecrets(err?.message || err));
     res.status(500).json({
-      error: err?.message || 'Ошибка генерации реплики маскота',
+      error: 'Ошибка генерации реплики маскота',
     });
   }
 });
@@ -2556,7 +2636,7 @@ app.post('/api/ai/chat', requireAuth, async (req, res) => {
 
     res.json(payload);
   } catch (err: any) {
-    console.error('Gemini chat error:', err);
+    console.error('Gemini chat error:', redactSecrets(err?.message || err));
     const errLang = normalizeLang(req.body?.lang || user?.preferredLang);
     const localizedErr = localizeAiError(err, errLang);
     if (wantStream) {
@@ -2585,6 +2665,16 @@ app.all('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API-маршрут не найден' });
 });
 
+// Глобальный перехватчик ошибок Express: никогда не отдаёт стек-трейсы, пути файлов или переменные окружения
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('Unhandled request error:', redactSecrets(err?.message || err));
+  if (!res.headersSent) {
+    res.status(err?.status === 413 ? 413 : 400).json({
+      error: err?.status === 413 ? 'Слишком большой размер запроса' : 'Некорректный запрос',
+    });
+  }
+});
+
 export default app;
 
 // ==================== ЗАПУСК СЕРВЕРА ====================
@@ -2601,15 +2691,14 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: 'deny', index: false }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
   app.listen(PORT, () => {
-    console.log(`🚀 Портал Sinfdosh (1–11 классы • 2026) запущен: ${APP_URL}`);
-    console.log(`🔑 Google OAuth Redirect URI: ${GOOGLE_REDIRECT_URI}`);
+    console.log(`🚀 Портал Sinfdosh (1–11 классы • 2026) запущен на порту ${PORT}`);
   });
 }
 

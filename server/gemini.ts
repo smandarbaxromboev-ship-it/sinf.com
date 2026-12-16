@@ -204,7 +204,7 @@ const MODE_INSTRUCTIONS: Record<SupportedLang, Record<AiTutorMode, string>> = {
 function getClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured');
+    throw new Error('AI service is temporarily unavailable');
   }
   return new GoogleGenAI({
     apiKey,

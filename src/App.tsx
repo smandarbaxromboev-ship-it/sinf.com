@@ -59,9 +59,7 @@ export function App() {
       return null;
     }
   });
-  const [googleClientId, setGoogleClientId] = useState<string>(
-    '621738199730-nf6ljqm51m0doo4c30ino66u664asb9t.apps.googleusercontent.com'
-  );
+  const [googleEnabled, setGoogleEnabled] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [bootLoading, setBootLoading] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -146,7 +144,7 @@ export function App() {
     fetch(bootUrl)
       .then((r) => r.json())
       .then((data) => {
-        if (data.googleClientId) setGoogleClientId(data.googleClientId);
+        if (typeof data.googleEnabled === 'boolean') setGoogleEnabled(data.googleEnabled);
         if (data.lessons) setLessons(data.lessons);
         if (data.tashkentInfo) {
           setTashkentInfo(data.tashkentInfo);
@@ -437,7 +435,7 @@ export function App() {
   if (!user) {
     return (
       <LoginScreen
-        googleClientId={googleClientId}
+        googleEnabled={googleEnabled}
         authError={authError}
         lang={guestLang}
         onChangeLang={(next) => {

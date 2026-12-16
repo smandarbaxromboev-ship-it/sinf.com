@@ -21,14 +21,8 @@ import { Mascot } from './Mascot';
 import { UI_TEXT, Lang } from '../i18n';
 import { UserRole } from '../types';
 
-declare global {
-  interface Window {
-    google?: any;
-  }
-}
-
 interface Props {
-  googleClientId?: string;
+  googleEnabled?: boolean;
   authError: string | null;
   lang?: Lang;
   onChangeLang?: (lang: Lang) => void;
@@ -63,7 +57,7 @@ const GoogleIcon = () => (
 );
 
 export const LoginScreen: React.FC<Props> = ({
-  googleClientId = '',
+  googleEnabled = false,
   authError,
   lang = 'ru',
   onChangeLang,
@@ -151,57 +145,8 @@ export const LoginScreen: React.FC<Props> = ({
 
   const handleGoogle = () => {
     setError(null);
-    const redirectFallback = () => {
-      window.location.href = `/api/auth/google?role=${selectedRole}&lang=${lang}&grade=${selectedGrade}`;
-    };
-
-    const gis = window.google?.accounts?.oauth2;
-    if (!gis || !googleClientId) {
-      redirectFallback();
-      return;
-    }
-
     setBusyMode('google');
-    try {
-      const client = gis.initTokenClient({
-        client_id: googleClientId,
-        scope: 'openid email profile',
-        callback: async (resp: { access_token?: string; error?: string }) => {
-          if (!resp.access_token) {
-            setBusyMode(null);
-            if (resp.error && resp.error !== 'access_denied') redirectFallback();
-            return;
-          }
-          try {
-            const res = await fetch('/api/auth/google/access-token', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                accessToken: resp.access_token,
-                role: selectedRole,
-                lang,
-                grade: selectedGrade,
-              }),
-            });
-            const data = await parseJsonResponse(res);
-            if (!res.ok) throw new Error(data?.error || t.loginGoogleDefaultErr);
-            await onGoogleSuccess();
-          } catch (e: any) {
-            setError(e?.message || t.loginGoogleDefaultErr);
-          } finally {
-            setBusyMode(null);
-          }
-        },
-        error_callback: () => {
-          setBusyMode(null);
-          redirectFallback();
-        },
-      });
-      client.requestAccessToken({ prompt: 'select_account' });
-    } catch {
-      setBusyMode(null);
-      redirectFallback();
-    }
+    window.location.href = `/api/auth/google?role=${selectedRole}&lang=${lang}&grade=${selectedGrade}`;
   };
 
   const shownError = error || authError;
@@ -501,8 +446,8 @@ export const LoginScreen: React.FC<Props> = ({
             </form>
           </div>
 
-          {/* 3) Опциональный вход через Google */}
-          {googleClientId && (
+          {/* 3) Опциональный вход через Google (через защищённый серверный маршрут без раскрытия ключей на клиенте) */}
+          {googleEnabled && (
             <button
               type="button"
               onClick={handleGoogle}

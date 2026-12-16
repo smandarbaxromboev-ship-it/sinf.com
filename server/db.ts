@@ -354,13 +354,10 @@ async function connectMongoDBInternal(): Promise<void> {
     await mongoose.connect(configuredUri, {
       serverSelectionTimeoutMS: 4000,
     });
-    console.log(`🍃 Подключено к MongoDB: ${configuredUri.replace(/:([^@/]+)@/, ':***@')}`);
-  } catch (err: any) {
+    console.log('🍃 Подключено к MongoDB');
+  } catch {
     if (!isEnvLocal || IS_VERCEL) {
-      console.warn(
-        '⚠️ Внешний MONGODB_URI недоступен, переключаемся на автономное хранилище:',
-        err?.message || err
-      );
+      console.warn('⚠️ Внешняя БД недоступна, активировано автономное хранилище');
       usingFallbackMode = true;
       getFallbackStore();
       return;

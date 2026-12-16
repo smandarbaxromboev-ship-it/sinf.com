@@ -1,0 +1,9 @@
+.env
+.env.*
+.git
+data/
+uploads/books/
+uploads/cache/
+*.log
+*.pem
+*.key
